@@ -4,37 +4,25 @@ Tus películas, tu mundo, tus reglas.
 
 Servidor multimedia doméstico con interfaz web en español. Una imagen contiene la API Rust/Axum, la aplicación React, SQLite, el indexador, Python, FFprobe y FFmpeg. El navegador se conecta al servidor por la red. Los vídeos permanecen en las carpetas compartidas del NAS.
 
-## Construir desde GitHub
+## Unraid desde GitHub Container Registry
 
-Se necesita Docker Engine con BuildKit. El host no necesita Node, Rust, Python ni una base de datos separada.
+La plantilla usa `ghcr.io/diegoshock/cineorbe:engine-0.2` para amd64. Si el paquete es privado, su propietario puede habilitar el acceso público en GitHub Packages. Una plantilla pública por sí sola no concede acceso al paquete.
+
+En la terminal de Unraid, descarga la plantilla. Si ya personalizaste una plantilla con el mismo nombre, guarda una copia antes de reemplazarla.
 
 ```sh
-git clone --branch docker-engine https://github.com/diegoshock/CineOrbe.git
-cd CineOrbe
-docker build -t cineorbe:engine-0.2 .
+dir=/boot/config/plugins/dockerMan/templates-user
+mkdir -p "$dir" &&
+curl -fsSL https://raw.githubusercontent.com/diegoshock/CineOrbe/docker-engine/unraid/my-Cineorbe.xml -o "$dir/my-Cineorbe.xml"
 ```
 
-Para construir sin clonar, usa el repositorio como contexto remoto.
+En **Docker → Add Container → Template**, selecciona **Cineorbe**. Ajusta las rutas de películas y series. Comprueba que el usuario 99 y grupo 100 tengan escritura en los directorios de configuración y caché. Aplica la plantilla y consulta la clave inicial.
 
 ```sh
-docker build -t cineorbe:engine-0.2 'https://github.com/diegoshock/CineOrbe.git#docker-engine'
-```
-
-La etiqueta es local. Si construyes en otro equipo para Unraid, usa arquitectura amd64 y transfiere la imagen con `docker save cineorbe:engine-0.2 | gzip > cineorbe.tar.gz` y `docker load -i cineorbe.tar.gz` en el destino. No hace falta un registro público.
-
-## Unraid
-
-Ajusta estas dos rutas a los nombres reales de tus carpetas compartidas. El script comprueba que existan, crea los directorios de aplicación que falten y arranca el contenedor con Docker Engine.
-
-```sh
-MOVIES=/mnt/user/media/Movies TV=/mnt/user/media/TV sh unraid/run.sh
-docker logs Cineorbe
 docker exec Cineorbe cat /config/setup-key
 ```
 
-Abre `http://IP-DEL-NAS:8097` en una red de confianza. Introduce la clave inicial y crea la contraseña del administrador. El servidor elimina esa clave tras el registro y la cambia al reiniciar si aún no hay administrador. No publiques la clave ni los archivos de configuración. No hay recuperación de contraseña por correo.
-
-También se incluye [una plantilla para Docker Manager](unraid/my-Cineorbe.xml). Es una alternativa al script. Tras cargar o construir la imagen local, guarda la plantilla en `/boot/config/plugins/dockerMan/templates-user/my-Cineorbe.xml` y elígela desde **Add Container**. Si Docker Manager intenta descargar la etiqueta local, usa el script. La plantilla no se ha probado en un NAS físico.
+Abre `http://IP-DEL-NAS:8097` en una red de confianza. Introduce la clave inicial y crea la contraseña del administrador. El servidor elimina esa clave tras el registro y la cambia al reiniciar si aún no hay administrador. No compartas la clave ni los archivos de configuración. No hay recuperación por correo.
 
 | Destino | Ruta predeterminada del host | Permiso |
 | --- | --- | --- |
@@ -43,7 +31,15 @@ También se incluye [una plantilla para Docker Manager](unraid/my-Cineorbe.xml).
 | /media/Peliculas | /mnt/user/media/Movies | Solo lectura |
 | /media/Series | /mnt/user/media/TV | Solo lectura |
 
-La imagen usa UID 99 y GID 100. Si los directorios ya existen, comprueba sus permisos antes de arrancar. Guarda /config en almacenamiento local persistente compatible con bloqueos de SQLite. No uses un recurso SMB para la base. Para medios en SMB o NFS, monta primero el recurso en el host. No se necesita modo privilegiado ni acceso al socket Docker. El script acepta APPDATA, PORT y SCAN_INTERVAL en el entorno.
+La imagen usa UID 99 y GID 100. Si los directorios ya existen, comprueba sus permisos antes de arrancar. Guarda /config en almacenamiento local persistente compatible con bloqueos de SQLite. No uses un recurso SMB para la base. Para medios en SMB o NFS, monta primero el recurso en el host. No se necesita modo privilegiado ni acceso al socket Docker.
+
+## Construcción opcional para desarrollo
+
+```sh
+docker build -t cineorbe:engine-0.2 'https://github.com/diegoshock/CineOrbe.git#docker-engine'
+```
+
+La etiqueta local sirve para el script de pruebas y para `unraid/run.sh`. La plantilla XML descarga la imagen de GHCR directamente.
 
 ## Docker Engine en otro host
 
