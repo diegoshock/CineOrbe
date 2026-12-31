@@ -743,3 +743,126 @@ dialog::backdrop {
     min-width: 36px;
   }
 }
+.library {
+  padding-bottom: 40px;
+}
+.filters,
+.arrows {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.filters select,
+.sheet select {
+  max-width: 100%;
+  background-color: #202029;
+}
+.filters select {
+  font-size: 14px;
+}
+.grid.rail {
+  display: flex;
+  gap: 18px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  padding: 10px 3px 18px;
+  scrollbar-width: thin;
+  scrollbar-color: #dc143c55 transparent;
+}
+.rail button {
+  flex: 0 0 clamp(155px, 16vw, 280px);
+  scroll-snap-align: start;
+}
+.cover img {
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+}
+.heart {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  filter: drop-shadow(0 1px 5px black);
+}
+.arrows {
+  margin-left: auto;
+  gap: 6px;
+}
+.arrows button {
+  padding: 0;
+  min-height: 34px;
+  width: 34px;
+}
+.arrows svg {
+  width: 18px;
+}
+.sheet {
+  width: min(92vw, 620px);
+  max-width: none;
+  max-height: 90svh;
+  background: linear-gradient(145deg, #4f0d215c, #15141bd4), var(--glass);
+}
+.sheet h2 {
+  font-size: 32px;
+  line-height: 1.1;
+}
+.sheet .actions {
+  margin-bottom: 24px;
+}
+.episode {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  text-align: left;
+  padding: 16px;
+  margin: 10px 0;
+  border-radius: 14px;
+}
+.episode svg {
+  flex-shrink: 0;
+}
+.panel .mount {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  margin: 14px 0;
+  padding: 16px;
+  background: #ffffff0d;
+  border-radius: 18px;
+}
+.mount b,
+.mount input {
+  grid-column: span 2;
+}
+.shelf .heading {
+  margin-bottom: 12px;
+}
+@media (max-width: 1250px) {
+  nav {
+    order: 3;
+    max-width: 100%;
+    overflow: auto;
+    white-space: nowrap;
+    margin: auto;
+  }
+}
+@media (max-width: 760px) {
+  .filters select {
+    max-width: 48%;
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+  .grid.rail {
+    gap: 12px;
+  }
+  .rail button {
+    flex-basis: 43%;
+  }
+  .heading {
+    font-size: 20px;
+    gap: 7px;
+  }
+  .arrows {
+    display: none;
+  }
+}

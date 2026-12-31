@@ -62,6 +62,11 @@ for i in {1..120}; do
 done
 grep -q ENDLIST manifest
 cp media/Test.S01E02.mp4 media/Familia/Infantil.mp4
+post "{}" scan
+for i in {1..50}; do
+ get "$base/api/library" | grep -q Infantil && break
+ sleep .2
+done
 child="{\"name\":\"Ana\",\"id\":0,\"folder\":\"Familia\",\"password\":\"$pass\"}"
 test "$(post "$child" admin)" = 2
 cp cookies admin.cookies

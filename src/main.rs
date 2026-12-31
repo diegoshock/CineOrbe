@@ -1,4 +1,5 @@
 mod accounts;
+mod catalog;
 use accounts::User;
 use axum::Extension;
 use axum::{
@@ -42,7 +43,11 @@ fn files() -> Vec<(String, PathBuf)> {
     walkdir::WalkDir::new("media")
         .follow_root_links(false)
         .into_iter()
-        .flatten()
+        .filter_map(|entry| {
+            entry
+                .map_err(|e| eprintln!("Error de inventario: {e}"))
+                .ok()
+        })
         .filter(|e| e.file_type().is_file())
         .filter_map(|e| {
             let p = e.into_path();
@@ -56,53 +61,22 @@ fn files() -> Vec<(String, PathBuf)> {
         .collect()
 }
 fn find(u: &User, id: &str) -> Result<PathBuf, Error> {
-    files()
-        .into_iter()
-        .find(|(k, p)| k == id && u.allows(p))
-        .map(|v| v.1)
-        .ok_or(StatusCode::NOT_FOUND)
+    let path: String = db()?
+        .query_row("SELECT path FROM catalog WHERE id=?", [id], |r| r.get(0))
+        .optional()
+        .map_err(|_| FAIL)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let p = PathBuf::from(path);
+    if !u.allows(&p) || p.ancestors().any(|part| part.is_symlink()) || !p.is_file() {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(p)
 }
 async fn library(Extension(u): Extension<User>) -> Result<Json<Vec<Value>>, Error> {
-    tokio::task::spawn_blocking(move || read_library(u))
+    tokio::task::spawn_blocking(move || catalog::read(u))
         .await
         .map_err(|_| FAIL)?
 }
-fn read_library(u: User) -> Result<Json<Vec<Value>>, Error> {
-    let db = db()?;
-    let profile = u.id;
-    let mut out = vec![];
-    for (id, p) in files() {
-        if !u.allows(&p) {
-            continue;
-        }
-        let (time, updated) = db
-            .query_row(
-                "SELECT time,updated FROM playback WHERE profile=? AND id=?",
-                rusqlite::params![profile, id],
-                |r| Ok((r.get::<_, f64>(0)?, r.get::<_, i64>(1)?)),
-            )
-            .optional()
-            .map_err(|_| FAIL)?
-            .unwrap_or_default();
-        let meta: Value = std::fs::read(format!("data/assets/{id}.json"))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        out.push(json!({
-            "id":id,
-            "title":p.file_stem().unwrap().to_string_lossy().replace(['.','_'],
-            " "),
-            "folder":p.parent().unwrap().strip_prefix("media").unwrap().to_string_lossy(),
-            "time":time,
-            "updated":updated,
-            "meta":meta,
-            "subs":p.with_extension("vtt").is_file(),
-            "poster":std::path::Path::new(&format!("data/assets/{id}.jpg")).exists()
-        }));
-    }
-    Ok(Json(out))
-}
-
 async fn progress(
     Path(id): Path<String>,
     Extension(u): Extension<User>,
@@ -149,23 +123,32 @@ async fn serve(p: PathBuf, req: Request) -> Result<Response, Error> {
 async fn convert(
     Extension(u): Extension<User>,
     Path((id, audio)): Path<(String, u8)>,
-    Json(_): Json<Value>,
+    Json(options): Json<Value>,
 ) -> Result<Json<String>, Error> {
     let p = find(&u, &id)?;
-    let dir = format!("data/hls/{id}-{audio}");
-    let url = format!("/hls/{id}-{audio}/index.m3u8");
+    let height = options["height"].as_u64().unwrap_or(0);
+    if !matches!(height, 0 | 480 | 720 | 1080) {
+        return Err(BAD);
+    }
+    let variant = if height == 0 {
+        audio.to_string()
+    } else {
+        format!("{audio}-{height}")
+    };
+    let dir = format!("cache/hls/{id}-{variant}");
+    let url = format!("/hls/{id}-{variant}/index.m3u8");
     if std::path::Path::new(&dir).exists() {
         return Ok(Json(url));
     }
     if ENCODING.lock().unwrap().as_ref() == Some(&dir)
-        && std::path::Path::new(&format!("data/tmp-{id}-{audio}/index.m3u8")).is_file()
+        && std::path::Path::new(&format!("cache/tmp-{id}-{variant}/index.m3u8")).is_file()
     {
         return Ok(Json(url));
     }
     let permit = JOB
         .try_acquire()
         .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
-    let tmp = format!("data/tmp-{id}-{audio}");
+    let tmp = format!("cache/tmp-{id}-{variant}");
     std::fs::create_dir_all(&tmp).map_err(|_| FAIL)?;
     let playlist = format!("{tmp}/index.m3u8");
     // Discard a stale partial playlist before retrying a failed encode.
@@ -181,6 +164,21 @@ async fn convert(
             .kill_on_drop(true)
             .args(["-nostdin", "-loglevel", "error", "-y", "-i"])
             .arg(p)
+            .args(if height == 0 {
+                vec![]
+            } else {
+                vec![
+                    "-vf".to_string(),
+                    format!("scale=-2:trunc(min(ih\\,{height})/2)*2"),
+                    "-b:v".to_owned(),
+                    match height {
+                        480 => "1200k",
+                        720 => "2800k",
+                        _ => "5500k",
+                    }
+                    .to_owned(),
+                ]
+            })
             .args([
                 "-map",
                 "0:v:0",
@@ -252,7 +250,11 @@ async fn segment(
     req: Request,
 ) -> Result<Response, Error> {
     let (id, track) = dir.split_once('-').ok_or(BAD)?;
-    let n = track.parse::<u8>().map_err(|_| BAD)?;
+    let (audio, height) = track.split_once('-').unwrap_or((track, "0"));
+    if !matches!(height, "0" | "480" | "720" | "1080") || audio.parse::<u8>().is_err() {
+        return Err(BAD);
+    }
+    let n = track;
     find(&u, id)?;
     if file != "index.m3u8"
         && !file
@@ -262,9 +264,9 @@ async fn segment(
     {
         return Err(BAD);
     }
-    let tmp = PathBuf::from(format!("data/tmp-{id}-{n}")).join(&file);
-    let final_path = PathBuf::from(format!("data/hls/{id}-{n}")).join(file);
-    if ENCODING.lock().unwrap().as_ref() == Some(&format!("data/hls/{id}-{n}"))
+    let tmp = PathBuf::from(format!("cache/tmp-{id}-{n}")).join(&file);
+    let final_path = PathBuf::from(format!("cache/hls/{id}-{n}")).join(file);
+    if ENCODING.lock().unwrap().as_ref() == Some(&format!("cache/hls/{id}-{n}"))
         && tmp.exists()
         && !final_path.exists()
     {
@@ -276,8 +278,11 @@ async fn segment(
     serve(final_path, req).await
 }
 static SCAN: tokio::sync::Notify = tokio::sync::Notify::const_new();
-async fn rescan(Extension(u): Extension<User>, Json(_): Json<Value>) -> Result<(), Error> {
+async fn rescan(Extension(u): Extension<User>, Json(data): Json<Value>) -> Result<(), Error> {
     u.admin()?;
+    if data["metadata"] == true {
+        catalog::refresh();
+    }
     SCAN.notify_one();
     Ok(())
 }
@@ -294,6 +299,9 @@ async fn upload(
 ) -> Result<(), Error> {
     use axum::body::HttpBody;
     use tokio::io::AsyncWriteExt;
+    if env::var("CINEORBE_READ_ONLY").as_deref() == Ok("1") {
+        return Err(StatusCode::FORBIDDEN);
+    }
     u.admin()?;
     if req
         .headers()
@@ -371,7 +379,7 @@ async fn upload(
 
 #[tokio::main]
 async fn main() {
-    for d in ["media", "data/assets", "data/hls"] {
+    for d in ["media", "data/assets", "cache/hls"] {
         std::fs::create_dir_all(d).unwrap()
     }
     db().unwrap()
@@ -387,22 +395,11 @@ COMMIT;",
         )
         .unwrap();
     accounts::init(&db().unwrap());
-    tokio::spawn(async {
-        loop {
-            for (id, p) in files() {
-                if !std::path::Path::new(&format!("data/assets/{id}.json")).exists() {
-                    let _ = Command::new("python3")
-                        .arg("metadata.py")
-                        .arg(id)
-                        .arg(p)
-                        .status()
-                        .await;
-                }
-            }
-            tokio::select! {_=SCAN.notified()=>{},_=tokio::time::sleep(std::time::Duration::from_secs(60))=>{}}
-        }
-    });
+    catalog::init();
+    tokio::spawn(catalog::run());
     let mut app = Router::new()
+        .route("/api/libraries", post(catalog::configure))
+        .route("/api/favorites/{id}", post(catalog::favorite))
         .route("/api/admin", get(accounts::stats).post(accounts::manage))
         .route("/api/upload/{name}", post(upload))
         .route("/api/scan", post(rescan))
@@ -460,6 +457,44 @@ COMMIT;",
             addr = "0.0.0.0:8080"
         }
     }
+    if env::var("CINEORBE_ENGINE").as_deref() == Ok("1") {
+        addr = "0.0.0.0:8080";
+        if !db()
+            .unwrap()
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM accounts WHERE id=1)",
+                [],
+                |r| r.get::<_, bool>(0),
+            )
+            .unwrap()
+        {
+            use std::io::Write;
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open("data/setup-key")
+                .expect("No se puede escribir en /config");
+            writeln!(file, "{:032x}", rand::random::<u128>()).unwrap();
+            println!("Para configurar el administrador consulta /config/setup-key");
+        }
+    }
+    app = app.route(
+        "/health",
+        get(|| async {
+            if db()
+                .and_then(|c| {
+                    c.query_row("SELECT count(*) FROM profiles", [], |r| r.get::<_, i64>(0))
+                        .map_err(|_| FAIL)
+                })
+                .is_ok()
+            {
+                StatusCode::OK
+            } else {
+                FAIL
+            }
+        }),
+    );
     println!("Cineorbe {addr}");
     axum::serve(tokio::net::TcpListener::bind(addr).await.unwrap(), app)
         .await

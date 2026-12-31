@@ -6,8 +6,24 @@ type Account = {
   folder: string | null;
   enabled: boolean;
 };
-type Session = { current: number | null; setup: boolean; profiles: Account[] };
-type Stats = { folders: string[]; total: number; ready: number; busy: boolean };
+type Session = {
+  keyRequired: boolean;
+  current: number | null;
+  setup: boolean;
+  profiles: Account[];
+};
+type Stats = {
+  libraries: { root: string; label: string; kind: string; count: number }[];
+  uploads: boolean;
+  scanning: boolean;
+  last: number;
+  errors: number;
+  recent: { name: string; path: string; seconds: number }[];
+  folders: string[];
+  total: number;
+  ready: number;
+  busy: boolean;
+};
 async function request(path: string, body?: unknown) {
   const res = await fetch(
     "/api/" + path,
@@ -25,6 +41,7 @@ async function request(path: string, body?: unknown) {
       (
         {
           401: "Contraseña incorrecta.",
+          403: "Comprueba la clave inicial en /config/setup-key.",
           409: "El nombre ya está en uso.",
           429: "Espera un minuto antes de reintentar.",
           400: "Revisa los datos del formulario.",
@@ -161,23 +178,82 @@ function Admin({
         </div>
       )}
       <p>
-        Importa vídeos de hasta 32 GiB en <b>media/Importados</b> o añade
-        carpetas en <b>media/</b> desde el servidor.
+        {stats?.scanning
+          ? "Indexando…"
+          : stats?.last
+            ? "Último análisis · " +
+              new Date(stats.last * 1000).toLocaleString()
+            : "Preparando catálogo"}{" "}
+        · {stats?.errors || 0} errores
       </p>
-      <label className="upload">
-        <Upload size={18} />
-        {uploading ? "Importando…" : "Importar vídeos"}
-        <input
-          type="file"
-          accept=".mp4,.webm,.mkv,.m4v,.mov,.avi"
-          multiple
-          disabled={uploading}
-          onChange={(e) => {
-            upload(Array.from(e.target.files || []));
-            e.target.value = "";
+      {stats?.recent.map((r) => (
+        <p key={r.path + r.name}>
+          {r.name} · Actividad reciente · {r.path} ·{" "}
+          {Math.floor(r.seconds / 60)} min
+        </p>
+      ))}
+      <h2>Bibliotecas</h2>
+      <p>
+        Monta cada colección en una subcarpeta de /media. Los cambios de nombre
+        afectan solo al catálogo.
+      </p>
+      {stats?.libraries.map((lib) => (
+        <form
+          className="mount"
+          key={lib.root + lib.label + lib.kind}
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              await request("libraries", {
+                root: lib.root,
+                ...Object.fromEntries(new FormData(e.currentTarget)),
+              });
+              await refresh();
+              R(["Biblioteca guardada."]);
+            } catch (err) {
+              R([String(err)]);
+            }
           }}
-        />
-      </label>
+        >
+          <b>
+            /media/{lib.root} · {lib.count}
+          </b>
+          <input
+            aria-label={"Nombre de " + lib.root}
+            name="label"
+            defaultValue={lib.label}
+            required
+            maxLength={60}
+          />
+          <select
+            aria-label={"Tipo de " + lib.root}
+            name="kind"
+            defaultValue={lib.kind}
+          >
+            <option value="auto">Automática</option>
+            <option value="movie">Películas</option>
+            <option value="series">Series</option>
+            <option value="personal">Personal</option>
+          </select>
+          <button>Guardar</button>
+        </form>
+      ))}
+      {stats?.uploads && (
+        <label className="upload">
+          <Upload size={18} />
+          {uploading ? "Importando…" : "Importar vídeos"}
+          <input
+            type="file"
+            accept=".mp4,.webm,.mkv,.m4v,.mov,.avi"
+            multiple
+            disabled={uploading}
+            onChange={(e) => {
+              upload(Array.from(e.target.files || []));
+              e.target.value = "";
+            }}
+          />
+        </label>
+      )}
       <button
         onClick={() =>
           request("scan", {})
@@ -186,6 +262,15 @@ function Admin({
         }
       >
         Analizar ahora
+      </button>
+      <button
+        onClick={() =>
+          request("scan", { metadata: true })
+            .then(() => R(["Actualizando fichas y carátulas."]))
+            .catch((e) => R([String(e)]))
+        }
+      >
+        Actualizar fichas
       </button>
       <div role="status">
         {report.map((r, i) => (
@@ -321,8 +406,8 @@ export function Access({
             {setup ? (
               <>
                 <p>
-                  Crea la cuenta administradora. Después podrás importar vídeos
-                  y configurar el acceso de tu familia.
+                  Crea la cuenta administradora. Después podrás organizar
+                  bibliotecas y configurar el acceso de tu familia.
                 </p>
                 <label>
                   Nombre
@@ -347,6 +432,12 @@ export function Access({
                       </option>
                     ))}
                 </select>
+              </label>
+            )}
+            {setup && session.keyRequired && (
+              <label>
+                Clave inicial de /config/setup-key
+                <input name="key" type="password" required autoComplete="off" />
               </label>
             )}
             <Password login={!setup} />

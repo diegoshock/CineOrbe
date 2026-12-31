@@ -6,10 +6,8 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
-      - ./media:/app/media:ro
-      - ./media/Importados:/app/media/Importados
-      - ./data:/app/data
+      - ./media:/media:ro
+      - ./data:/config
+      - ./cache:/cache
     environment:
-      CINEORBE_NETWORK: "1"
-      CINEORBE_PASSWORD: ${CINEORBE_PASSWORD:?Define CINEORBE_PASSWORD}
       TMDB_TOKEN: ${TMDB_TOKEN:-}

@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as playwright:
         password = secrets.token_hex(10)
         page.locator('input[name="password"]').fill(password)
         page.get_by_text("Crear administrador").click()
-        page.get_by_role("button",name="Importar vídeos",exact=True).click()
+        page.get_by_role("button",name="Gestionar bibliotecas",exact=True).click()
         subprocess.run([
             "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
             "testsrc2=size=320x180", "-t", "12", "-c:v", "libvpx",
@@ -40,19 +40,24 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as playwright:
         page.get_by_role("button",name="Crear cuenta",exact=True).click()
         page.get_by_text("Cambios guardados.").wait_for()
         page.get_by_label("Cerrar panel").click()
-        page.locator(".grid button").click()
+        page.locator(".grid button").first.click()
+        page.get_by_label("Favorito",exact=True).click()
+        expect(page.get_by_label("Favorito",exact=True)).to_have_attribute("aria-pressed","true")
+        page.locator(".sheet .primary").click()
         page.wait_for_function('document.querySelector("video")?.currentTime > 1')
         page.locator("section button").first.click()
         page.get_by_text("Continuar viendo").click()
         page.locator(".grid progress").wait_for()
         page.get_by_text("Series", exact=True).click()
-        expect(page.locator("section h2")).to_have_text("Demo · Temporada 1", timeout=95000)
+        page.locator(".grid button").first.click()
+        expect(page.locator(".sheet h2")).to_have_text("Demo", timeout=45000)
+        page.get_by_label("Cerrar ficha").click()
         for account in ["2", "1"]:
             page.get_by_label("Salir", exact=True).click()
             page.locator("select[name=id]").select_option(account)
             page.locator('input[name=password]').fill(password)
             page.get_by_text("Entrar",exact=True).click()
-            page.locator(".grid button").wait_for()
+            page.locator(".grid button").first.wait_for()
             page.reload()
             page.get_by_text("Continuar viendo").click()
             if account == "2":

@@ -1,65 +1,99 @@
-# Cineorbe
+# Cineorbe · Docker Engine
 
 Tus películas, tu mundo, tus reglas.
 
-Servidor multimedia doméstico en Rust con interfaz en español. Esta versión está pensada para uso local. No publiques el puerto 8080 directamente en Internet.
+Servidor multimedia doméstico con interfaz web en español. Una imagen contiene la API Rust/Axum, la aplicación React, SQLite, el indexador, Python, FFprobe y FFmpeg. El navegador se conecta al servidor por la red. Los vídeos permanecen en las carpetas compartidas del NAS.
 
-## Paquete compilado de Linux
+## Construir desde GitHub
 
-Descomprime el paquete en una carpeta donde puedas escribir. Se ha compilado en Debian 13 para x86_64. Necesitas Python 3, FFmpeg con libx264 y FFprobe en PATH. En Debian puedes instalar las dependencias con `sudo apt install python3 ffmpeg`. Abre una terminal en la carpeta y ejecuta `sh iniciar.sh`. Mantén la terminal abierta mientras usas el servidor. Para detenerlo pulsa Ctrl+C.
-
-## Primera sesión
-
-1. En la misma máquina, abre `http://127.0.0.1:8080`. Configura primero el administrador en una máquina de confianza. Quien complete ese paso tendrá el control de la biblioteca. Usa una contraseña de entre 10 y 128 caracteres y guárdala de forma segura. No hay recuperación por correo.
-2. Pulsa **Importar vídeos** o entra en **Administración** con el engranaje. Puedes seleccionar varios archivos de confianza. Se copian uno por uno en `media/Importados`, sin reemplazar archivos existentes. El límite es de 32 GiB por vídeo. Hace falta espacio para la copia y un sistema de archivos con enlaces duros. El navegador debe permanecer abierto durante la importación.
-3. También puedes copiar archivos o montar carpetas bajo `media/`. No se siguen enlaces simbólicos. Se admiten MP4, MKV, WebM, AVI, M4V y MOV. Usa nombres como `Viaje.S02E03.mkv` y coloca los subtítulos WebVTT en `Viaje.S02E03.vtt`. El panel permite solicitar un análisis. La web se actualiza cada 30 segundos y el servidor busca metadatos pendientes cada minuto.
-4. Para dar acceso limitado, crea por ejemplo `media/Familia` y coloca allí los vídeos permitidos. En **Cuentas y permisos**, elige **Crear cuenta**, escribe un nombre y una contraseña y selecciona **Solo Familia**. La restricción incluye las subcarpetas. No se filtra por clasificación de edad. El acceso a **Importados** incluye todo lo subido por el navegador.
-5. Cierra sesión con el icono de salida para cambiar de cuenta. La sesión dura 12 horas. Solo el administrador puede importar, analizar o editar cuentas. Modificar una cuenta revoca sus sesiones. La pantalla de acceso muestra los nombres de las cuentas habilitadas.
-
-### Actualizar desde la versión de perfiles
-
-Detén el servidor y guarda una copia de `data/` y `media/`. Conserva esas carpetas al cambiar de versión. El asistente asigna al administrador el historial de Principal. Las demás cuentas conservan su historial y quedan desactivadas hasta que el administrador seleccione cada una en el panel, le asigne una contraseña y confirme el acceso. No mezcles ejecutables de distintas versiones con la misma base de datos.
-
-## Compilar desde el código
-
-Requiere Rust estable, compilador C, Node 24, npm y las dependencias de reproducción anteriores.
+Se necesita Docker Engine con BuildKit. El host no necesita Node, Rust, Python ni una base de datos separada.
 
 ```sh
-npm ci
-npm run build
-cargo build --locked
-npm test
-sh iniciar.sh
+git clone --branch docker-engine https://github.com/diegoshock/CineOrbe.git
+cd CineOrbe
+docker build -t cineorbe:engine-0.2 .
 ```
 
-La prueba de integración usa Bash, curl, OpenSSL, FFmpeg y un directorio temporal. Para probar la interfaz ejecuta `python3 browser_test.py` con Playwright para Python y Chromium instalados. Ambas pruebas requieren el puerto 8080 libre y se ejecutan por separado.
-
-## Docker Compose en Linux
-
-Define `CINEORBE_PASSWORD` en el entorno o en un archivo .env privado con al menos 12 bytes. Esta contraseña sirve para HTTP Basic, una protección adicional del contenedor con el usuario `cineorbe`. El asistente de cuentas se abre después. Usa una contraseña distinta para el administrador.
+Para construir sin clonar, usa el repositorio como contexto remoto.
 
 ```sh
-mkdir -p media/Importados data
-CINEORBE_UID=$(id -u) CINEORBE_GID=$(id -g) docker compose up --build
+docker build -t cineorbe:engine-0.2 'https://github.com/diegoshock/CineOrbe.git#docker-engine'
 ```
 
-Compose publica el servicio solo en la interfaz local. Monta media en modo de solo lectura salvo Importados. En ejecución nativa se escucha en 127.0.0.1 por defecto. Solo al definir tanto CINEORBE_PASSWORD como CINEORBE_NETWORK=1 se escucha en todas las interfaces. Si usas una red privada, protege el tráfico mediante VPN o TLS y configura CINEORBE_SECURE=1 para cookies exclusivas de HTTPS cuando corresponda. Con una CA interna en Debian puedes pasar el almacén de confianza al compilar con `docker build --secret id=ca,src=/etc/ssl/certs/ca-certificates.crt -t cineorbe:local .`.
+La etiqueta es local. Si construyes en otro equipo para Unraid, usa arquitectura amd64 y transfiere la imagen con `docker save cineorbe:engine-0.2 | gzip > cineorbe.tar.gz` y `docker load -i cineorbe.tar.gz` en el destino. No hace falta un registro público.
 
-## Reproducción
+## Unraid
 
-La reproducción directa usa los códecs del navegador. Si no reconoce el formato, selecciona el audio y pulsa **Convertir a HLS**. FFmpeg produce H.264/AAC en segmentos de tres segundos. Puedes empezar a ver los segmentos ya preparados mientras se convierten los siguientes. Al reanudar, espera a que se alcance tu posición. Solo hay una conversión simultánea y una calidad. La conversión continúa aunque salgas del reproductor y puede consumir bastante espacio. Para probar NVENC en un equipo compatible define ENCODER=h264_nvenc en ejecución nativa.
+Ajusta estas dos rutas a los nombres reales de tus carpetas compartidas. El script comprueba que existan, crea los directorios de aplicación que falten y arranca el contenedor con Docker Engine.
 
-Los datos de las cuentas y el progreso se conservan en data/library.db. Mover o modificar un archivo cambia su identificador. Con el servidor detenido puedes retirar las conversiones de data/hls y los temporales data/tmp-*. No hay limpieza automática.
+```sh
+MOVIES=/mnt/user/media/Movies TV=/mnt/user/media/TV sh unraid/run.sh
+docker logs Cineorbe
+docker exec Cineorbe cat /config/setup-key
+```
 
-TMDB_TOKEN es opcional. Al definirlo, se envían títulos a TMDB para descargar fichas, carátulas y fondos en el primer análisis. Sin él se usan miniaturas locales. Para repetir una búsqueda retira los archivos correspondientes de data/assets con el servidor detenido. Este producto utiliza la API de TMDB pero no está respaldado ni certificado por TMDB. Consulta sus condiciones antes de distribuirlo.
+Abre `http://IP-DEL-NAS:8097` en una red de confianza. Introduce la clave inicial y crea la contraseña del administrador. El servidor elimina esa clave tras el registro y la cambia al reiniciar si aún no hay administrador. No publiques la clave ni los archivos de configuración. No hay recuperación de contraseña por correo.
 
-## API local
+También se incluye [una plantilla para Docker Manager](unraid/my-Cineorbe.xml). Es una alternativa al script. Tras cargar o construir la imagen local, guarda la plantilla en `/boot/config/plugins/dockerMan/templates-user/my-Cineorbe.xml` y elígela desde **Add Container**. Si Docker Manager intenta descargar la etiqueta local, usa el script. La plantilla no se ha probado en un NAS físico.
 
-Todas las operaciones privadas usan la cookie de sesión HttpOnly y SameSite Strict. El servidor determina la cuenta desde la sesión. Los POST usan JSON salvo la importación.
+| Destino | Ruta predeterminada del host | Permiso |
+| --- | --- | --- |
+| /config | /mnt/user/appdata/cineorbe/config | Lectura y escritura para cuentas, SQLite y arte |
+| /cache | /mnt/user/appdata/cineorbe/cache | Lectura y escritura para HLS |
+| /media/Peliculas | /mnt/user/media/Movies | Solo lectura |
+| /media/Series | /mnt/user/media/TV | Solo lectura |
 
-- GET /api/session devuelve el estado de configuración, las cuentas y el identificador activo.
-- POST /api/setup recibe name y password una sola vez. POST /api/login recibe id y password. POST /api/logout recibe {}.
-- GET /api/admin devuelve estadísticas y carpetas. POST /api/admin recibe id (0 para crear), name, password y folder (vacío para permitir toda la biblioteca). Una contraseña vacía conserva la actual al editar una cuenta activa.
-- POST /api/scan recibe {}. POST /api/upload/{nombre} recibe los bytes del archivo y la cabecera X-Cineorbe con valor upload.
-- GET /api/library devuelve los vídeos visibles y el progreso individual. GET /media/{id}/video admite Range. GET /media/{id}/subs sirve WebVTT.
-- POST /api/progress/{id} recibe segundos como número JSON. POST /api/convert/{id}/{audio} recibe {} y devuelve la ruta de la lista HLS. El índice de audio empieza en cero.
+La imagen usa UID 99 y GID 100. Si los directorios ya existen, comprueba sus permisos antes de arrancar. Guarda /config en almacenamiento local persistente compatible con bloqueos de SQLite. No uses un recurso SMB para la base. Para medios en SMB o NFS, monta primero el recurso en el host. No se necesita modo privilegiado ni acceso al socket Docker. El script acepta APPDATA, PORT y SCAN_INTERVAL en el entorno.
+
+## Docker Engine en otro host
+
+Prepara dos directorios dedicados a configuración y caché con permisos para el usuario del contenedor. Cambia las rutas de ejemplo y, si procede, el UID y GID. Añade más bibliotecas montando directorios adicionales de solo lectura bajo /media.
+
+```sh
+docker run -d --name Cineorbe --restart unless-stopped --init \
+  --user 99:100 --cap-drop ALL --security-opt no-new-privileges \
+  -p 8097:8080 \
+  -v /srv/cineorbe/config:/config \
+  -v /srv/cineorbe/cache:/cache \
+  -v /srv/movies:/media/Peliculas:ro \
+  -v /srv/tv:/media/Series:ro \
+  cineorbe:engine-0.2
+```
+
+El primer inicio también requiere la clave de /config/setup-key. No expongas el puerto directamente a Internet. Usa una VPN o un proxy con TLS. Para cookies exclusivas de HTTPS define CINEORBE_SECURE=1. Las sesiones duran 12 horas. La cuenta administradora puede crear usuarios, asignar una biblioteca o todas y cambiar contraseñas. Editar una cuenta revoca sus sesiones. La restricción es por carpeta, sin clasificación de edad.
+
+## Bibliotecas
+
+Cada carpeta inmediata bajo /media es una biblioteca. En el engranaje de administración puedes renombrarla y seleccionar el tipo Películas, Series, Personal o Automática. Los permisos siguen vinculados a la carpeta original. El contenedor no modifica los vídeos. Si cambias el tipo, usa **Actualizar fichas** para procesar otra vez los metadatos.
+
+```text
+/media/Peliculas/Cumbre (2025)/
+  Cumbre (2025).mkv
+  Cumbre (2025).nfo
+  Cumbre (2025).vtt
+  poster.jpg
+  fanart.jpg
+/media/Series/Exploradores/
+  tvshow.nfo
+  poster.jpg
+  Season 01/
+    Exploradores S01E01.mp4
+    Exploradores S01E02.mp4
+```
+
+- MP4, MKV, WebM, MOV, AVI y M4V. Usa nombres S01E02 o 1x02. Para cada episodio se admite un NFO y un WebVTT del mismo nombre. También se leen movie.nfo, tvshow.nfo y JPEG con sufijos -poster y -fanart.
+- El inventario se actualiza al inicio y cada 900 segundos por defecto. SCAN_INTERVAL admite de 30 a 86400 segundos. **Analizar ahora** solicita un inventario adicional. **Actualizar fichas** vuelve a generar los metadatos. No se siguen enlaces simbólicos. Los archivos inaccesibles pueden desaparecer del inventario hasta el siguiente análisis.
+- TMDB_TOKEN es opcional. Si lo configuras, el servidor puede enviar títulos de las bibliotecas a TMDB para completar fichas y arte. Se omite el modo Personal. Configura el tipo antes de activar el token si tienes vídeos privados. Sin token se usan los archivos locales y fotogramas. Este producto utiliza la API de TMDB pero no está respaldado ni certificado por TMDB.
+- El inicio muestra los títulos añadidos recientemente y filas por biblioteca. Las fichas permiten guardar favoritos, elegir una temporada y reproducir episodios. La reproducción directa depende de los códecs del navegador. HLS genera H.264/AAC progresivo con una pista seleccionada y resolución original o limitada a 1080p, 720p o 480p. Se admite una conversión simultánea a calidad fija. No hay selección adaptativa. Las conversiones siguen hasta el final y no se eliminan automáticamente.
+- La actividad reciente muestra progreso guardado en los últimos 15 segundos. No representa conexiones en tiempo real.
+
+## Operación
+
+Comprueba el estado con `docker inspect -f '{{.State.Health.Status}}' Cineorbe` o GET /health. Para actualizar, detén el contenedor y respalda /config antes de recrearlo con los mismos montajes. Usa un único servidor por base. Los historiales usan ruta, tamaño y fecha de modificación. Al mover o sustituir un vídeo puede cambiar su identidad. Con el contenedor detenido se pueden retirar las conversiones de /cache.
+
+Para migrar desde la versión de perfiles, copia el contenido del antiguo data/ a /config con el servidor apagado. Conserva las rutas relativas de los medios. El primer asistente asigna al administrador el historial de Principal. Activa los demás perfiles desde el panel asignando una contraseña y permisos.
+
+## Verificación para desarrollo
+
+- `python3 unraid/engine_test.py` comprueba la imagen local con dos contenedores sucesivos, almacenamiento temporal y una biblioteca de prueba. En el equipo de pruebas requiere Docker Engine, FFmpeg, Chromium y Playwright para Python.
+- Para probar el código fuera de la imagen, ejecuta `npm ci`, `npm run build`, `cargo build --locked`, `npm test` y `python3 browser_test.py` desde la raíz. Se necesitan Node 24, Rust estable, un compilador C, Python 3, FFmpeg, FFprobe, curl y OpenSSL. El puerto 8080 debe estar libre.

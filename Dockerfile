@@ -1,22 +1,24 @@
-FROM node:24-bookworm AS web
-WORKDIR /app
-COPY package*.json ./
-RUN --mount=type=secret,id=ca NODE_EXTRA_CA_CERTS=/run/secrets/ca npm ci
-COPY public public
-COPY index.html accounts.tsx main.tsx style.css ./
-RUN npm run build
-
 FROM rust:bookworm AS server
 WORKDIR /app
-COPY Cargo.* ./
-COPY src src
-RUN --mount=type=secret,id=ca if test -f /run/secrets/ca; then export CARGO_HTTP_CAINFO=/run/secrets/ca; fi && cargo build --locked --release
+RUN --mount=type=bind,target=/source --mount=type=secret,id=ca \
+    set -eu; if test -f /run/secrets/ca; then export CARGO_HTTP_CAINFO=/run/secrets/ca; fi; \
+    cp -r /source/Cargo.toml /source/Cargo.lock /source/src .; cargo build --locked --release
+
+FROM node:24-bookworm AS web
+WORKDIR /app
+RUN --mount=type=bind,target=/source --mount=type=secret,id=ca \
+    set -eu; if test -f /run/secrets/ca; then export NODE_EXTRA_CA_CERTS=/run/secrets/ca; fi; \
+    cp -r /source/package*.json /source/public /source/*.tsx /source/index.html /source/style.css .; npm ci; npm run build
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 ca-certificates && rm -rf /var/lib/apt/lists/*
-WORKDIR /app
-COPY --from=web /app/dist dist
-COPY --from=server /app/target/release/cineorbe .
-COPY metadata.py .
+WORKDIR /
+RUN mkdir -p /config /cache /media && ln -s /config /data && chown 99:100 /config /cache
+COPY --chmod=755 --from=web /app/dist /dist
+COPY --chmod=755 --from=server /app/target/release/cineorbe /usr/local/bin/cineorbe
+COPY --chmod=644 metadata.py /metadata.py
+ENV CINEORBE_ENGINE=1 CINEORBE_READ_ONLY=1 SCAN_INTERVAL=900
+USER 99:100
 EXPOSE 8080
-CMD ["./cineorbe"]
+HEALTHCHECK --interval=30s --timeout=6s --start-period=10s --retries=3 CMD ["python3","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=4).read()"]
+ENTRYPOINT ["/usr/local/bin/cineorbe"]

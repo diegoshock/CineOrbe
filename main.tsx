@@ -1,6 +1,7 @@
 import { Access } from "./accounts";
 import {
   Play,
+  Heart,
   Info,
   ChevronLeft,
   ChevronRight,
@@ -13,6 +14,11 @@ import { createRoot } from "react-dom/client";
 import Hls from "hls.js";
 type Item = {
   id: string;
+  root: string;
+  library: string;
+  kind: string;
+  added: number;
+  favorite: boolean;
   title: string;
   folder: string;
   time: number;
@@ -21,6 +27,10 @@ type Item = {
   subs: boolean;
   meta?: {
     seconds: number;
+    genres?: string[];
+    year?: string;
+    codec?: string;
+    height?: number;
     audio: string[];
     overview?: string;
     backdrop?: boolean;
@@ -31,9 +41,13 @@ type Item = {
 };
 function Player({
   item: i,
+  next,
+  playNext,
   close,
   profile,
 }: {
+  next?: Item;
+  playNext: () => void;
   profile: number;
   item: Item;
   close: () => void;
@@ -42,6 +56,7 @@ function Player({
   const [audio, setAudio] = useState(0),
     [status, setStatus] = useState(""),
     [url, setUrl] = useState("/media/" + i.id + "/video");
+  const [height, quality] = useState(0);
   const resume = useRef(i.time);
   const stopped = useRef(false);
   useEffect(
@@ -97,7 +112,7 @@ function Player({
       const r = await fetch("/api/convert/" + i.id + "/" + audio, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: "{}",
+        body: JSON.stringify({ height }),
       });
       if (!r.ok)
         throw Error(
@@ -160,7 +175,30 @@ function Player({
           />
         )}
       </video>
+      {next && (
+        <button
+          className="primary"
+          onClick={() => {
+            save();
+            playNext();
+          }}
+        >
+          Siguiente · {next.title}
+        </button>
+      )}
       <p>{i.meta?.overview}</p>
+      <select
+        aria-label="Calidad HLS"
+        value={height}
+        onChange={(e) => quality(+e.target.value)}
+      >
+        <option value={0}>Original</option>
+        {[1080, 720, 480].map((n) => (
+          <option key={n} value={n}>
+            {n}p
+          </option>
+        ))}
+      </select>
       {Boolean(i.meta?.audio.length) && (
         <select
           aria-label="Audio para HLS"
@@ -191,7 +229,14 @@ function Player({
     </section>
   );
 }
-const tabs = ["Inicio", "Películas", "Series", "Continuar viendo", "Historial"];
+const tabs = [
+  "Inicio",
+  "Películas",
+  "Series",
+  "Continuar viendo",
+  "Historial",
+  "Favoritos",
+];
 function App() {
   return (
     <Access>
@@ -204,9 +249,13 @@ function App() {
 function details(i: Item) {
   const mins = Math.ceil((i.meta?.seconds || 0) / 60);
   return [
-    i.meta?.episode
-      ? "T" + i.meta.season + " · E" + i.meta.episode
-      : "Película",
+    series(i)
+      ? i.meta?.episode != null
+        ? "T" + i.meta.season + " · E" + i.meta.episode
+        : "Serie"
+      : i.kind === "personal"
+        ? "Vídeo"
+        : "Película",
     mins
       ? (mins >= 60 ? Math.floor(mins / 60) + " h " : "") +
         (mins % 60 ? (mins % 60) + " min" : "")
@@ -306,6 +355,198 @@ function pulse(e: MouseEvent) {
   spot.addEventListener("animationend", () => spot.remove(), { once: true });
 }
 document.addEventListener("click", pulse, true);
+function series(i: Item) {
+  return i.kind === "series" || (i.kind === "auto" && !!i.meta?.series);
+}
+function showKey(i: Item) {
+  return JSON.stringify([i.root, i.meta?.series || i.folder || i.title]);
+}
+function episodes(i: Item, items: Item[]) {
+  return series(i)
+    ? items
+        .filter((v) => series(v) && showKey(v) === showKey(i))
+        .sort(
+          (a, b) =>
+            (a.meta?.season || 0) - (b.meta?.season || 0) ||
+            (a.meta?.episode || 0) - (b.meta?.episode || 0) ||
+            a.title.localeCompare(b.title, "es", { numeric: true }),
+        )
+    : [];
+}
+function collapse(list: Item[]) {
+  const seen = new Set<string>();
+  return list.filter((i) => {
+    if (!series(i)) return true;
+    const key = showKey(i);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+function Shelf({
+  label,
+  entries,
+  rail = false,
+  group = false,
+  select,
+}: {
+  label: string;
+  entries: Item[];
+  rail?: boolean;
+  group?: boolean;
+  select: (i: Item) => void;
+}) {
+  const row = useRef<HTMLDivElement>(null);
+  if (!entries.length) return null;
+  function scroll(direction: number) {
+    row.current?.scrollBy({
+      left: direction * row.current.clientWidth * 0.8,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+    });
+  }
+  return (
+    <section className="shelf">
+      <div className="heading">
+        {label}
+        <span>{entries.length}</span>
+        {rail && entries.length > 2 && (
+          <div className="arrows">
+            <button
+              aria-label={"Anterior en " + label}
+              onClick={() => scroll(-1)}
+            >
+              <ChevronLeft />
+            </button>
+            <button
+              aria-label={"Siguiente en " + label}
+              onClick={() => scroll(1)}
+            >
+              <ChevronRight />
+            </button>
+          </div>
+        )}
+      </div>
+      <div ref={row} className={"grid " + (rail ? "rail" : "")}>
+        {entries.map((i) => (
+          <button key={i.id} onClick={() => select(i)}>
+            <div className="cover">
+              {i.poster && (
+                <img
+                  loading="lazy"
+                  alt=""
+                  src={"/assets-media/" + i.id + ".jpg"}
+                />
+              )}
+              {i.favorite && (
+                <Heart className="heart" size={21} fill="crimson" />
+              )}
+              <Info className="hoverPlay" />
+              {i.time > 0 && (
+                <progress value={i.time} max={i.meta?.seconds || i.time} />
+              )}
+            </div>
+            {group && series(i) ? i.meta?.series || i.title : i.title}
+            <footer>
+              {group && series(i) ? "Serie · " + i.library : details(i)}
+            </footer>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+function TitleSheet({
+  item,
+  items,
+  play,
+  close,
+  favorite,
+}: {
+  item: Item;
+  items: Item[];
+  play: (i: Item) => void;
+  close: () => void;
+  favorite: (i: Item) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const list = episodes(item, items);
+  const [season, change] = useState(item.meta?.season ?? 1);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  const chosen = list.filter((i) => (i.meta?.season ?? 1) === season);
+  const target = chosen.find((i) => i.id === item.id) || chosen[0] || item;
+  return (
+    <dialog ref={dialog} className="sheet" onClose={close}>
+      <button className="close" aria-label="Cerrar ficha" onClick={close}>
+        <X />
+      </button>
+      <small>{item.library}</small>
+      <h2>{item.meta?.series || item.title}</h2>
+      <p>
+        {[
+          item.meta?.year,
+          ...(item.meta?.genres || []),
+          item.meta?.height && item.meta.height + "p",
+          item.meta?.codec?.toUpperCase(),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+      <p>{item.meta?.overview}</p>
+      <div className="actions">
+        <button className="primary" onClick={() => play(target)}>
+          <Play size={18} />
+          {target.time ? "Continuar" : "Reproducir"}
+        </button>
+        <button
+          aria-label="Favorito"
+          aria-pressed={item.favorite}
+          onClick={() => favorite(item)}
+        >
+          <Heart fill={item.favorite ? "crimson" : "none"} />
+        </button>
+      </div>
+      {list.length > 0 && (
+        <>
+          <select
+            aria-label="Temporada"
+            value={season}
+            onChange={(e) => change(+e.target.value)}
+          >
+            {[...new Set(list.map((i) => i.meta?.season ?? 1))].map((s) => (
+              <option value={s} key={s}>
+                Temporada {s}
+              </option>
+            ))}
+          </select>
+          {chosen.map((i) => (
+            <button className="episode" key={i.id} onClick={() => play(i)}>
+              <Play size={16} />
+              <div>
+                {i.title}
+                <footer>
+                  {details(i)}{" "}
+                  {i.time > 0 ? " · En curso" : i.updated ? " · Visto" : ""}
+                </footer>
+              </div>
+            </button>
+          ))}
+        </>
+      )}
+      {!list.length && (
+        <p>
+          {details(item)}
+          <br />
+          Audio · {item.meta?.audio.join(", ") || "Sin datos"}
+        </p>
+      )}
+    </dialog>
+  );
+}
+
 function Library({
   open,
   profile,
@@ -339,34 +580,73 @@ function Library({
     const t = setInterval(refresh, 30000);
     return () => clearInterval(t);
   }, []);
-  const filtered = items
-    ?.filter(
+  const [root, setRoot] = useState(""),
+    [genre, setGenre] = useState(""),
+    [picked, inspect] = useState("");
+  const all = items || [];
+  const selected = all.find((i) => i.id === picked);
+  const roots = Array.from(new Map(all.map((i) => [i.root, i.library])));
+  const genres = [...new Set(all.flatMap((i) => i.meta?.genres || []))].sort();
+  const filtered = all
+    .filter(
       (i) =>
-        [true, !i.meta?.episode, !!i.meta?.episode, i.time > 0, i.updated > 0][
-          tab
-        ] &&
-        (i.title + " " + i.folder).toLowerCase().includes(query.toLowerCase()),
+        [
+          true,
+          !series(i) && i.kind !== "personal",
+          series(i),
+          i.time > 0,
+          i.updated > 0,
+          i.favorite,
+        ][tab] &&
+        (!root || root === "/" + i.root) &&
+        (!genre || i.meta?.genres?.includes(genre)) &&
+        [
+          i.title,
+          i.folder,
+          i.meta?.series,
+          i.library,
+          i.meta?.year,
+          ...(i.meta?.genres || []),
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(query.toLowerCase()),
     )
     .sort((a, b) =>
-      tab >= 3
+      tab === 3 || tab === 4
         ? b.updated - a.updated
         : a.title.localeCompare(b.title, "es", { numeric: true }),
     );
-  const groups = new Map<string, Item[]>();
-  for (const item of filtered ?? []) {
-    const group =
-      tab === 2
-        ? (item.meta?.series || item.folder || "Serie") +
-          " · Temporada " +
-          item.meta?.season
-        : "";
-    if (!groups.has(group)) groups.set(group, []);
-    groups.get(group)!.push(item);
+  const playing = filtered
+    .filter((i) => i.time > 0)
+    .sort((a, b) => b.updated - a.updated);
+  const showcase = collapse(
+    [...filtered].sort((a, b) => b.added - a.added),
+  ).slice(0, 16);
+  const sequence = current ? episodes(current, all) : [];
+  const next = sequence[sequence.findIndex((i) => i.id === current?.id) + 1];
+  function play(i: Item) {
+    inspect("");
+    C(i);
+    window.scrollTo(0, 0);
+  }
+  async function favorite(i: Item) {
+    try {
+      const res = await fetch("/api/favorites/" + i.id, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(!i.favorite),
+      });
+      if (!res.ok) throw Error();
+      await refresh();
+    } catch {
+      E("No se pudo guardar el favorito");
+    }
   }
   const [searching, search] = useState(false);
   const [busy, spin] = useState(false);
   const populated = !!items?.length && !current;
-  const featured = tab === 0 && !query && !!filtered?.length;
+  const featured = tab === 0 && !query && !root && !genre && !!filtered.length;
   return (
     <main>
       <header>
@@ -382,6 +662,8 @@ function Library({
                 aria-pressed={tab === n}
                 onClick={() => {
                   T(n);
+                  setRoot("");
+                  setGenre("");
                   Q("");
                   search(false);
                 }}
@@ -439,6 +721,11 @@ function Library({
       {error ||
         (current ? (
           <Player
+            key={current.id}
+            next={next}
+            playNext={() => {
+              if (next) play(next);
+            }}
             item={current}
             profile={profile}
             close={() => {
@@ -461,10 +748,10 @@ function Library({
             {profile === 1 ? (
               <>
                 <p>
-                  Importa vídeos desde tu dispositivo o añade carpetas en{" "}
-                  <b>media/</b> en el servidor.
+                  Monta tus bibliotecas en <b>/media</b> y solicita un análisis
+                  desde Administración.
                 </p>
-                <button onClick={open}>Importar vídeos</button>
+                <button onClick={open}>Gestionar bibliotecas</button>
               </>
             ) : (
               <p>Aún no hay vídeos disponibles para tu cuenta.</p>
@@ -472,58 +759,77 @@ function Library({
           </article>
         ) : (
           <>
-            {featured && <Hero entries={filtered!} play={C} />}
+            {featured && <Hero entries={showcase} play={play} />}
             <div className="library" key={tab}>
-              <div className="heading">
-                {query ? "Resultados" : tab === 0 ? "Mi biblioteca" : tabs[tab]}{" "}
-                <span>{filtered?.length}</span>
+              <div className="filters">
+                <select
+                  aria-label="Biblioteca"
+                  value={root}
+                  onChange={(e) => setRoot(e.target.value)}
+                >
+                  <option value="">Todas las bibliotecas</option>
+                  {roots.map(([r, label]) => (
+                    <option key={r} value={"/" + r}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Género"
+                  value={genre}
+                  onChange={(e) => setGenre(e.target.value)}
+                >
+                  <option value="">Todos los géneros</option>
+                  {genres.map((g) => (
+                    <option key={g}>{g}</option>
+                  ))}
+                </select>
               </div>
-              {!filtered?.length && <p>Sin resultados</p>}
-              {Array.from(groups, ([label, entries]) => (
-                <section key={label}>
-                  {label && <h2>{label}</h2>}
-                  <div className="grid">
-                    {entries.map((i) => (
-                      <button
-                        key={i.id}
-                        onClick={() => {
-                          C(i);
-                          window.scrollTo(0, 0);
-                        }}
-                      >
-                        <div
-                          className="cover"
-                          style={{
-                            backgroundImage: i.poster
-                              ? "url(/assets-media/" + i.id + ".jpg)"
-                              : undefined,
-                          }}
-                        >
-                          <Play className="hoverPlay" fill="white" />
-                          {i.time > 0 && (
-                            <progress
-                              max={i.meta?.seconds || i.time}
-                              value={i.time}
-                            />
-                          )}
-                        </div>
-                        {i.title}
-                        <footer>
-                          {i.meta?.episode
-                            ? "Temporada " +
-                              i.meta.season +
-                              " · Episodio " +
-                              i.meta.episode
-                            : i.folder || "Película"}{" "}
-                          {i.meta &&
-                            " · " + Math.ceil(i.meta.seconds / 60) + " min"}
-                        </footer>
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              ))}
+              {!filtered.length && <p>Sin resultados</p>}
+              {featured ? (
+                <>
+                  <Shelf
+                    rail
+                    label="Seguir reproduciendo"
+                    entries={playing}
+                    select={play}
+                  />
+                  <Shelf
+                    rail
+                    group
+                    label="Recién añadidos"
+                    entries={showcase}
+                    select={(i) => inspect(i.id)}
+                  />
+                  {roots.map(([r, label]) => (
+                    <Shelf
+                      rail
+                      group
+                      key={r}
+                      label={label}
+                      entries={collapse(filtered.filter((i) => i.root === r))}
+                      select={(i) => inspect(i.id)}
+                    />
+                  ))}
+                </>
+              ) : (
+                <Shelf
+                  label={query ? "Resultados" : tabs[tab]}
+                  group={tab === 2}
+                  entries={tab === 2 ? collapse(filtered) : filtered}
+                  select={tab === 3 ? play : (i) => inspect(i.id)}
+                />
+              )}
             </div>
+            {selected && (
+              <TitleSheet
+                item={selected}
+                items={items}
+                play={play}
+                favorite={favorite}
+                close={() => inspect("")}
+              />
+            )}
           </>
         ))}
     </main>

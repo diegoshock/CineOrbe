@@ -64,7 +64,7 @@ pub async fn state(headers: HeaderMap) -> Result<Json<Value>, Error> {
  Ok(json!({"id":r.get::<_,i64>(0)?,"name":r.get::<_,String>(1)?,"enabled":folder.is_some(),"folder":if current==Some(1){folder}else{None}}))
  }).map_err(|_|FAIL)?.collect::<Result<Vec<_>,_>>().map_err(|_|FAIL)?;
     Ok(Json(
-        json!({"current":current,"setup":profiles[0]["enabled"]==false,"profiles":profiles}),
+        json!({"current":current,"keyRequired":env::var("CINEORBE_ENGINE").as_deref()==Ok("1"),"setup":profiles[0]["enabled"]==false,"profiles":profiles}),
     ))
 }
 fn field<'a>(data: &'a Value, key: &str) -> Result<&'a str, Error> {
@@ -119,6 +119,12 @@ fn issue(headers: &HeaderMap, id: i64, expected: &str) -> Result<Response, Error
         .into_response())
 }
 pub async fn setup(headers: HeaderMap, Json(data): Json<Value>) -> Result<Response, Error> {
+    if env::var("CINEORBE_ENGINE").as_deref() == Ok("1") {
+        let key = std::fs::read_to_string("data/setup-key").map_err(|_| StatusCode::FORBIDDEN)?;
+        if key.trim().len() != 32 || field(&data, "key")?.trim() != key.trim() {
+            return Err(StatusCode::FORBIDDEN);
+        }
+    }
     let name = name(&data)?;
     let pass = hash(field(&data, "password")?).await?;
     let mut db = db()?;
@@ -128,6 +134,9 @@ pub async fn setup(headers: HeaderMap, Json(data): Json<Value>) -> Result<Respon
     tx.execute("UPDATE profiles SET name=? WHERE id=1", [name])
         .map_err(|_| StatusCode::CONFLICT)?;
     tx.commit().map_err(|_| FAIL)?;
+    if env::var("CINEORBE_ENGINE").as_deref() == Ok("1") {
+        let _ = std::fs::remove_file("data/setup-key");
+    }
     issue(&headers, 1, &pass)
 }
 pub async fn login(headers: HeaderMap, Json(data): Json<Value>) -> Result<Response, Error> {
@@ -224,7 +233,7 @@ pub async fn manage(
     tx.commit().map_err(|_| FAIL)?;
     Ok(Json(id))
 }
-fn folders() -> Vec<String> {
+pub fn folders() -> Vec<String> {
     let mut list = std::fs::read_dir("media")
         .into_iter()
         .flatten()
@@ -237,12 +246,5 @@ fn folders() -> Vec<String> {
 }
 pub async fn stats(Extension(u): Extension<User>) -> Result<Json<Value>, Error> {
     u.admin()?;
-    let all = files();
-    let ready = all
-        .iter()
-        .filter(|(id, _)| std::path::Path::new(&format!("data/assets/{id}.json")).exists())
-        .count();
-    Ok(Json(
-        json!({"folders":folders(),"total":all.len(),"ready":ready,"busy":JOB.available_permits()==0}),
-    ))
+    catalog::stats()
 }

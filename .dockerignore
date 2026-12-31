@@ -5,3 +5,4 @@ media/
 data/
 .env
 .git
+cache/
