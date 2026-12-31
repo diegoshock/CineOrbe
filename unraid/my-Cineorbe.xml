@@ -1,14 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Container version="2">
   <Name>Cineorbe</Name>
-  <Repository>cineorbe:engine-0.2</Repository>
-  <Registry/>
+  <Repository>ghcr.io/diegoshock/cineorbe:engine-0.2</Repository>
+  <Registry>https://github.com/users/diegoshock/packages/container/package/cineorbe</Registry>
+  <TemplateURL>https://raw.githubusercontent.com/diegoshock/CineOrbe/docker-engine/unraid/my-Cineorbe.xml</TemplateURL>
   <Network>bridge</Network>
   <Privileged>false</Privileged>
-  <Overview>Servidor multimedia Cineorbe. Carga primero la imagen local con docker load. Consulta la clave inicial con docker exec Cineorbe cat /config/setup-key.</Overview>
+  <Overview>Servidor multimedia Cineorbe. Consulta la clave inicial con docker exec Cineorbe cat /config/setup-key.</Overview>
   <Category>MediaServer:Video</Category>
-  <WebUI>http://[IP]:[PORT:8097]/</WebUI>
-  <ExtraParams>--pull=never --user=99:100 --init --cap-drop=ALL --security-opt=no-new-privileges</ExtraParams>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <ExtraParams>--user=99:100 --init --cap-drop=ALL --security-opt=no-new-privileges</ExtraParams>
   <Config Name="Web" Target="8080" Default="8097" Mode="tcp" Description="Puerto de la interfaz web y API" Type="Port" Display="always" Required="true" Mask="false">8097</Config>
   <Config Name="Configuración" Target="/config" Default="/mnt/user/appdata/cineorbe/config" Mode="rw" Description="Cuentas, catálogo y carátulas" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/cineorbe/config</Config>
   <Config Name="Transcodificación" Target="/cache" Default="/mnt/user/appdata/cineorbe/cache" Mode="rw" Description="Directorio dedicado a conversiones HLS" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/cineorbe/cache</Config>
