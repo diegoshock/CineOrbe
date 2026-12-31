@@ -11,8 +11,8 @@
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <ExtraParams>--user=99:100 --init --cap-drop=ALL --security-opt=no-new-privileges</ExtraParams>
   <Config Name="Web" Target="8080" Default="8097" Mode="tcp" Description="Puerto de la interfaz web y API" Type="Port" Display="always" Required="true" Mask="false">8097</Config>
-  <Config Name="Configuración" Target="/config" Default="/mnt/user/appdata/cineorbe/config" Mode="rw" Description="Cuentas, catálogo y carátulas" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/cineorbe/config</Config>
-  <Config Name="Transcodificación" Target="/cache" Default="/mnt/user/appdata/cineorbe/cache" Mode="rw" Description="Directorio dedicado a conversiones HLS" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/cineorbe/cache</Config>
+  <Config Name="Configuración" Target="/config" Default="/mnt/cache/appdata/cineorbe/config" Mode="rw" Description="Pool de caché · Cuentas, catálogo y carátulas persistentes" Type="Path" Display="always" Required="true" Mask="false">/mnt/cache/appdata/cineorbe/config</Config>
+  <Config Name="Transcodificación" Target="/cache" Default="/mnt/cache/appdata/cineorbe/cache" Mode="rw" Description="Pool de caché · Conversiones HLS regenerables" Type="Path" Display="always" Required="true" Mask="false">/mnt/cache/appdata/cineorbe/cache</Config>
   <Config Name="Películas" Target="/media/Peliculas" Default="/mnt/user/media/Movies" Mode="ro" Description="Carpeta de películas del NAS" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/media/Movies</Config>
   <Config Name="Series" Target="/media/Series" Default="/mnt/user/media/TV" Mode="ro" Description="Carpeta de series del NAS" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/media/TV</Config>
   <Config Name="Intervalo de análisis" Target="SCAN_INTERVAL" Default="900" Description="Segundos entre inventarios" Type="Variable" Display="advanced" Required="false" Mask="false">900</Config>

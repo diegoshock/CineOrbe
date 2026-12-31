@@ -1,8 +1,14 @@
 #!/bin/sh
 set -eu
-: "${MOVIES:?Define MOVIES con la ruta de películas del NAS}"
-: "${TV:?Define TV con la ruta de series del NAS}"
-APPDATA=${APPDATA:-/mnt/user/appdata/cineorbe}
+POOL=${POOL:-/mnt/cache}
+mountpoint -q "$POOL" || { echo "Pool no montado: $POOL" >&2; exit 1; }
+MOVIES=${MOVIES:-/mnt/user/media/Movies}
+TV=${TV:-/mnt/user/media/TV}
+APPDATA=${APPDATA:-$POOL/appdata/cineorbe}
+if [ -f /mnt/user/appdata/cineorbe/config/library.db ] && [ ! -f "$APPDATA/config/library.db" ]; then
+  echo "Comprueba la ubicación de la configuración anterior antes de cambiar de pool." >&2
+  exit 1
+fi
 PORT=${PORT:-8097}
 for folder in "$MOVIES" "$TV"; do
   test -d "$folder" || { echo "Falta el directorio $folder" >&2; exit 1; }

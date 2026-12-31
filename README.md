@@ -8,13 +8,17 @@ Servidor multimedia doméstico con interfaz web en español. Una imagen contiene
 
 La plantilla usa `ghcr.io/diegoshock/cineorbe:engine-0.2` para amd64. Si el paquete es privado, su propietario puede habilitar el acceso público en GitHub Packages. Una plantilla pública por sí sola no concede acceso al paquete.
 
-En la terminal de Unraid, descarga la plantilla. Si ya personalizaste una plantilla con el mismo nombre, guarda una copia antes de reemplazarla.
+En la terminal de Unraid, descarga el instalador de la plantilla y confirma las tres rutas. Pulsa Intro para aceptar cada sugerencia o escribe la ruta real del NAS.
 
 ```sh
-dir=/boot/config/plugins/dockerMan/templates-user
-mkdir -p "$dir" &&
-curl -fsSL https://raw.githubusercontent.com/diegoshock/CineOrbe/docker-engine/unraid/my-Cineorbe.xml -o "$dir/my-Cineorbe.xml"
+curl -fsSL https://raw.githubusercontent.com/diegoshock/CineOrbe/docker-engine/unraid/install-template.sh -o /tmp/cineorbe-template.sh && bash /tmp/cineorbe-template.sh
 ```
+
+El instalador verifica que el pool esté montado y que existan las dos bibliotecas. Prepara los directorios de configuración y caché con UID 99 y GID 100 si faltan, y respalda el XML anterior antes de reemplazarlo. No modifica contenedores instalados. Para uso sin terminal interactiva puedes definir POOL, MOVIES y TV.
+
+**Si ya tienes Cineorbe**, detén el contenedor y respalda su configuración antes de cambiar los montajes en **Docker → Cineorbe → Edit**. Si la base anterior solo está en el array, conserva el montaje anterior hasta migrarla. Evita copiar entre /mnt/user y /mnt/cache dentro del mismo recurso compartido porque pueden apuntar a los mismos archivos.
+
+En **Shares → appdata** revisa que el almacenamiento primario sea tu pool de caché y que Mover no traslade los datos al array. Esta política afecta también a otras aplicaciones. La ubicación de las imágenes y capas de Docker se gestiona globalmente en **Settings → Docker**. La plantilla solo elige dónde guardar los datos y las conversiones de Cineorbe.
 
 En **Docker → Add Container → Template**, selecciona **Cineorbe**. Ajusta las rutas de películas y series. Comprueba que el usuario 99 y grupo 100 tengan escritura en los directorios de configuración y caché. Aplica la plantilla y consulta la clave inicial.
 
@@ -26,8 +30,8 @@ Abre `http://IP-DEL-NAS:8097` en una red de confianza. Introduce la clave inicia
 
 | Destino | Ruta predeterminada del host | Permiso |
 | --- | --- | --- |
-| /config | /mnt/user/appdata/cineorbe/config | Lectura y escritura para cuentas, SQLite y arte |
-| /cache | /mnt/user/appdata/cineorbe/cache | Lectura y escritura para HLS |
+| /config | /mnt/cache/appdata/cineorbe/config | Lectura y escritura para cuentas, SQLite y arte |
+| /cache | /mnt/cache/appdata/cineorbe/cache | Lectura y escritura para HLS |
 | /media/Peliculas | /mnt/user/media/Movies | Solo lectura |
 | /media/Series | /mnt/user/media/TV | Solo lectura |
 
