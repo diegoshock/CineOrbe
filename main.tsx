@@ -1,3 +1,12 @@
+import {
+  Play,
+  Info,
+  ChevronLeft,
+  ChevronRight,
+  Search,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import Hls from "hls.js";
@@ -13,6 +22,7 @@ type Item = {
     seconds: number;
     audio: string[];
     overview?: string;
+    backdrop?: boolean;
     series?: string;
     season?: number;
     episode?: number;
@@ -82,7 +92,7 @@ function Player({
     }
   }
   return (
-    <section>
+    <section className="player">
       <button
         onClick={() => {
           save();
@@ -133,7 +143,7 @@ function Player({
     </section>
   );
 }
-const tabs = ["Todo", "Películas", "Series", "Continuar viendo", "Historial"];
+const tabs = ["Inicio", "Películas", "Series", "Continuar viendo", "Historial"];
 type Profile = { id: number; name: string };
 function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -235,6 +245,111 @@ function App() {
     </>
   );
 }
+function details(i: Item) {
+  const mins = Math.ceil((i.meta?.seconds || 0) / 60);
+  return [
+    i.meta?.episode
+      ? "T" + i.meta.season + " · E" + i.meta.episode
+      : "Película",
+    mins
+      ? (mins >= 60 ? Math.floor(mins / 60) + " h " : "") +
+        (mins % 60 ? (mins % 60) + " min" : "")
+      : "",
+    i.subs ? "Subtítulos" : "",
+  ]
+    .filter(Boolean)
+    .join("   ·   ");
+}
+function Hero({ entries, play }: { entries: Item[]; play: (i: Item) => void }) {
+  const [index, go] = useState(0);
+  const info = useRef<HTMLDialogElement>(null);
+  const pos = index % entries.length;
+  const item = entries[pos];
+  const image = item.meta?.backdrop
+    ? "/assets-media/" + item.id + ".wide.jpg"
+    : item.poster
+      ? "/assets-media/" + item.id + ".jpg"
+      : "/hills.svg";
+  const action = (
+    <button className="primary" onClick={() => play(item)}>
+      <Play size={19} fill="currentColor" />
+      {item.time ? "Continuar" : "Reproducir"}
+    </button>
+  );
+  return (
+    <div className="hero">
+      <div
+        key={image}
+        className="scene"
+        style={{ backgroundImage: "url(" + image + ")" }}
+      />
+      <div className="feature" key={item.id} aria-live="polite">
+        <small>Destacado</small>
+        <h1>{item.title}</h1>
+        <div className="facts">{details(item)}</div>
+        {item.meta?.overview && <p>{item.meta.overview}</p>}
+        <div className="actions">
+          {action}
+          <button onClick={() => info.current?.showModal()}>
+            <Info size={19} />
+            Más información
+          </button>
+        </div>
+      </div>
+      {entries.length > 1 && (
+        <div className="switcher">
+          <b>{String(pos + 1).padStart(2, "0")}</b>
+          <div className="line">
+            <div style={{ width: ((pos + 1) / entries.length) * 100 + "%" }} />
+          </div>
+          {String(entries.length).padStart(2, "0")}
+          <button
+            aria-label="Anterior"
+            onClick={() => go((pos + entries.length - 1) % entries.length)}
+          >
+            <ChevronLeft />
+          </button>
+          <button
+            aria-label="Siguiente"
+            onClick={() => go((pos + 1) % entries.length)}
+          >
+            <ChevronRight />
+          </button>
+        </div>
+      )}
+      <dialog ref={info}>
+        <button
+          aria-label="Cerrar"
+          className="close"
+          onClick={() => info.current?.close()}
+        >
+          <X />
+        </button>
+        <h2>{item.title}</h2>
+        <div>{details(item)}</div>
+        <p>{item.meta?.overview}</p>
+        <p>
+          Carpeta · {item.folder || "media/"}
+          <br />
+          Audio · {item.meta?.audio.join(", ") || "Sin datos"}
+        </p>
+        {action}
+      </dialog>
+    </div>
+  );
+}
+function pulse(e: MouseEvent) {
+  const button = (e.target as Element)?.closest?.("button");
+  if (!button || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const rect = button.getBoundingClientRect();
+  const spot = document.createElement("i");
+  spot.className = "pulse";
+  spot.style.left = (e.detail ? e.clientX : rect.left + rect.width / 2) + "px";
+  spot.style.top = (e.detail ? e.clientY : rect.top + rect.height / 2) + "px";
+  document.body.append(spot);
+  spot.addEventListener("animationend", () => spot.remove(), { once: true });
+}
+document.addEventListener("click", pulse, true);
 function Library({
   profile,
   controls,
@@ -286,18 +401,77 @@ function Library({
     if (!groups.has(group)) groups.set(group, []);
     groups.get(group)!.push(item);
   }
+  const [searching, search] = useState(false);
+  const [busy, spin] = useState(false);
+  const populated = !!items?.length && !current;
+  const featured = tab === 0 && !query && !!filtered?.length;
   return (
     <main>
       <header>
         <strong>
-          <img src="/icon.svg" />
+          <img src="/icon.svg" alt="" />
           cineorbe
         </strong>
+        {populated && (
+          <nav aria-label="Biblioteca">
+            {tabs.map((t, n) => (
+              <button
+                key={t}
+                aria-pressed={tab === n}
+                onClick={() => {
+                  T(n);
+                  Q("");
+                  search(false);
+                }}
+              >
+                {t}
+              </button>
+            ))}
+          </nav>
+        )}
         {!current && (
-          <>
+          <div className="tools">
+            {populated && (
+              <button
+                aria-label="Buscar"
+                aria-expanded={searching}
+                onClick={() => {
+                  search(!searching);
+                  Q("");
+                }}
+              >
+                {searching ? <X /> : <Search />}
+              </button>
+            )}
+            <button
+              aria-label="Actualizar"
+              disabled={busy}
+              onClick={async () => {
+                spin(true);
+                await refresh();
+                setTimeout(() => spin(false), 600);
+              }}
+            >
+              <RefreshCw className={busy ? "spin" : ""} />
+            </button>
             {controls}
-            <button onClick={refresh}>↻ Actualizar</button>
-          </>
+          </div>
+        )}
+        {searching && populated && (
+          <input
+            autoFocus
+            type="search"
+            aria-label="Buscar título o carpeta"
+            placeholder="Buscar título o carpeta"
+            value={query}
+            onChange={(e) => Q(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                Q("");
+                search(false);
+              }
+            }}
+          />
         )}
       </header>
       {error ||
@@ -316,7 +490,9 @@ function Library({
           <article>
             <small>BIENVENIDO A CINEORBE</small>
             <h1>
-              Tus películas, tu mundo,
+              Tus películas,
+              <br />
+              tu mundo,
               <br />
               tus reglas<span>.</span>
             </h1>
@@ -328,60 +504,58 @@ function Library({
           </article>
         ) : (
           <>
-            <h1>
-              Biblioteca<span>.</span>
-            </h1>
-            <nav>
-              {tabs.map((t, n) => (
-                <button key={t} aria-pressed={tab === n} onClick={() => T(n)}>
-                  {t}
-                </button>
-              ))}
-              <input
-                type="search"
-                placeholder="Buscar título o carpeta"
-                value={query}
-                onChange={(e) => Q(e.target.value)}
-              />
-            </nav>
-            {!filtered?.length && <p>Sin resultados</p>}
-            {Array.from(groups, ([label, entries]) => (
-              <section key={label}>
-                {label && <h2>{label}</h2>}
-                <div className="grid">
-                  {entries.map((i) => (
-                    <button key={i.id} onClick={() => C(i)}>
-                      <div
-                        className="cover"
-                        style={{
-                          backgroundImage: i.poster
-                            ? "url(/assets-media/" + i.id + ".jpg)"
-                            : undefined,
+            {featured && <Hero entries={filtered!} play={C} />}
+            <div className="library" key={tab}>
+              <div className="heading">
+                {query ? "Resultados" : tab === 0 ? "Mi biblioteca" : tabs[tab]}{" "}
+                <span>{filtered?.length}</span>
+              </div>
+              {!filtered?.length && <p>Sin resultados</p>}
+              {Array.from(groups, ([label, entries]) => (
+                <section key={label}>
+                  {label && <h2>{label}</h2>}
+                  <div className="grid">
+                    {entries.map((i) => (
+                      <button
+                        key={i.id}
+                        onClick={() => {
+                          C(i);
+                          window.scrollTo(0, 0);
                         }}
                       >
-                        {i.time > 0 && (
-                          <progress
-                            max={i.meta?.seconds || i.time}
-                            value={i.time}
-                          />
-                        )}
-                      </div>
-                      {i.title}
-                      <footer>
-                        {i.meta?.episode
-                          ? "Temporada " +
-                            i.meta.season +
-                            " · Episodio " +
-                            i.meta.episode
-                          : i.folder || "Película"}{" "}
-                        {i.meta &&
-                          " · " + Math.ceil(i.meta.seconds / 60) + " min"}
-                      </footer>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            ))}
+                        <div
+                          className="cover"
+                          style={{
+                            backgroundImage: i.poster
+                              ? "url(/assets-media/" + i.id + ".jpg)"
+                              : undefined,
+                          }}
+                        >
+                          <Play className="hoverPlay" fill="white" />
+                          {i.time > 0 && (
+                            <progress
+                              max={i.meta?.seconds || i.time}
+                              value={i.time}
+                            />
+                          )}
+                        </div>
+                        {i.title}
+                        <footer>
+                          {i.meta?.episode
+                            ? "Temporada " +
+                              i.meta.season +
+                              " · Episodio " +
+                              i.meta.episode
+                            : i.folder || "Película"}{" "}
+                          {i.meta &&
+                            " · " + Math.ceil(i.meta.seconds / 60) + " min"}
+                        </footer>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
           </>
         ))}
     </main>

@@ -33,6 +33,10 @@ if token:
         if result.get("poster_path"):
             poster.write_bytes(urllib.request.urlopen(
                 "https://image.tmdb.org/t/p/w500" + result["poster_path"], timeout=10).read())
+        if result.get("backdrop_path"):
+            base.with_suffix(".wide.jpg").write_bytes(urllib.request.urlopen(
+                "https://image.tmdb.org/t/p/w1280" + result["backdrop_path"], timeout=10).read())
+            meta["backdrop"] = True
     except (OSError, ValueError, KeyError, IndexError):
         print("TMDB no disponible o sin coincidencias", key)
 if not poster.exists():
