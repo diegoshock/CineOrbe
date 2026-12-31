@@ -1,0 +1,14 @@
+name: cineorbe
+services:
+  cineorbe:
+    build: .
+    user: "${CINEORBE_UID:-1000}:${CINEORBE_GID:-1000}"
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./media:/app/media:ro
+      - ./data:/app/data
+    environment:
+      CINEORBE_NETWORK: "1"
+      CINEORBE_PASSWORD: ${CINEORBE_PASSWORD:?Define CINEORBE_PASSWORD}
+      TMDB_TOKEN: ${TMDB_TOKEN:-}

@@ -1,0 +1,176 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #101119;
+  color: white;
+  font: 16px system-ui;
+}
+main {
+  max-width: 1440px;
+  margin: auto;
+  padding: 0 5vw;
+}
+header,
+nav,
+strong {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+header {
+  justify-content: space-between;
+  padding: 28px 0 46px;
+}
+strong {
+  font-size: 34px;
+  letter-spacing: -2px;
+}
+img {
+  width: 34px;
+}
+button,
+input,
+select {
+  font: inherit;
+  border: 0;
+  border-radius: 28px;
+  background: #242531;
+  color: white;
+  padding: 12px 20px;
+  cursor: pointer;
+}
+button:hover,
+button[aria-pressed="true"],
+article button {
+  background: #baff67;
+  color: #101119;
+}
+nav {
+  flex-wrap: wrap;
+  margin-bottom: 36px;
+}
+input {
+  margin-left: auto;
+  max-width: 100%;
+}
+article {
+  background:
+    linear-gradient(90deg, #191b29 5%, transparent),
+    url("/hills.svg") center/cover;
+  border-radius: 30px;
+  padding: 8%;
+}
+h1 {
+  font-size: clamp(46px, 7vw, 102px);
+  letter-spacing: -0.065em;
+  line-height: 0.97;
+  margin: 26px 0;
+}
+span,
+small {
+  color: #baff67;
+}
+small {
+  letter-spacing: 3px;
+  font-weight: bold;
+}
+p {
+  line-height: 1.6;
+  color: #dddde6;
+  max-width: 420px;
+  margin-bottom: 32px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(205px, 100%), 1fr));
+  gap: 32px 20px;
+}
+.grid button {
+  text-align: left;
+  background: none;
+  color: white;
+  padding: 0;
+  overflow-wrap: anywhere;
+  font-weight: bold;
+}
+.grid button:hover {
+  color: #baff67;
+}
+.cover {
+  aspect-ratio: 2/3;
+  background: #272638 url(/hills.svg) 75% center/cover;
+  border-radius: 14px;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: end;
+  overflow: hidden;
+}
+progress {
+  width: 100%;
+  accent-color: #baff67;
+}
+footer {
+  font-size: 14px;
+  color: #aaaaba;
+  margin-top: 5px;
+  font-weight: 400;
+}
+video {
+  width: 100%;
+  max-height: 65vh;
+  background: black;
+}
+@media (max-width: 700px) {
+  article {
+    padding: 60px 7%;
+    background-position: 65%;
+  }
+  article p {
+    text-shadow: 0 1px 4px black;
+  }
+  input {
+    margin: 0;
+  }
+  .grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  button {
+    padding: 10px 14px;
+  }
+}
+header {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.profiles {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+.profiles select {
+  max-width: 180px;
+}
+dialog {
+  background: #191b29;
+  color: white;
+  border: 1px solid #393949;
+  border-radius: 24px;
+  padding: 28px;
+  max-width: min(460px, 94vw);
+}
+dialog::backdrop {
+  background: #060610cc;
+}
+dialog button[type="submit"] {
+  background: #baff67;
+  color: #101119;
+}
+@media (max-width: 700px) {
+  .profiles {
+    order: 3;
+    width: 100%;
+  }
+}

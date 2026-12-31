@@ -1,0 +1,30 @@
+{
+  "name": "cineorbe",
+  "version": "1.0.0",
+  "description": "tus películas, tu mundo, tus reglas",
+  "scripts": {
+    "test": "bash smoke.sh",
+    "build": "tsc --noEmit --jsx react-jsx --moduleResolution bundler --module esnext --target es2022 --skipLibCheck main.tsx && vite build"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/diegoshock/CineOrbe.git"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/diegoshock/CineOrbe/issues"
+  },
+  "homepage": "https://github.com/diegoshock/CineOrbe#readme",
+  "dependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "hls.js": "^1.7.5",
+    "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
