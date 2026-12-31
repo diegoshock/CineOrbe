@@ -1,2 +1,3 @@
-# cineo
-tus peliculas, tus reglas
+# cineorbe
+tus peliculas, tu mundo, tus reglas
+
