@@ -1,0 +1,402 @@
+import React, { useState, useEffect, useRef } from "react";
+import { LogOut, Settings, Upload, ArrowRight, X } from "lucide-react";
+type Account = {
+  id: number;
+  name: string;
+  folder: string | null;
+  enabled: boolean;
+};
+type Session = { current: number | null; setup: boolean; profiles: Account[] };
+type Stats = { folders: string[]; total: number; ready: number; busy: boolean };
+async function request(path: string, body?: unknown) {
+  const res = await fetch(
+    "/api/" + path,
+    body === undefined
+      ? {}
+      : {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+  );
+  if (res.status === 401 && path !== "login") location.reload();
+  if (!res.ok)
+    throw Error(
+      (
+        {
+          401: "Contraseña incorrecta.",
+          409: "El nombre ya está en uso.",
+          429: "Espera un minuto antes de reintentar.",
+          400: "Revisa los datos del formulario.",
+        } as Record<number, string>
+      )[res.status] || "No se pudo completar la operación.",
+    );
+  return res;
+}
+function Password({ optional = false, login = false }) {
+  return (
+    <label>
+      {optional ? "Nueva contraseña (opcional)" : "Contraseña"}
+      <input
+        name="password"
+        required={!optional}
+        minLength={10}
+        maxLength={128}
+        type="password"
+        autoComplete={login ? "current-password" : "new-password"}
+        placeholder="Mínimo 10 caracteres"
+      />
+    </label>
+  );
+}
+function Admin({
+  profiles,
+  update,
+  close,
+}: {
+  profiles: Account[];
+  update: () => Promise<void>;
+  close: () => void;
+}) {
+  const [stats, S] = useState<Stats>(),
+    [id, I] = useState(0),
+    [message, M] = useState(""),
+    [saving, B] = useState(false),
+    [uploading, U] = useState(false),
+    [report, R] = useState<string[]>([]);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const user = profiles.find((p) => p.id === id);
+  async function refresh() {
+    try {
+      S(await (await request("admin")).json());
+    } catch (e) {
+      M(String(e));
+    }
+  }
+  useEffect(() => {
+    dialog.current?.showModal();
+    refresh();
+    const t = setInterval(refresh, 5000);
+    return () => clearInterval(t);
+  }, []);
+  async function save(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    B(true);
+    try {
+      const data = Object.fromEntries(new FormData(form));
+      if (data.folder === "!")
+        return M("Elige una carpeta o toda la biblioteca.");
+      await request("admin", {
+        id,
+        ...data,
+        folder: data.folder === "*" ? "" : String(data.folder).slice(1),
+      });
+      await update();
+      I(0);
+      form.reset();
+      M("Cambios guardados.");
+    } catch (e) {
+      M(String(e));
+    } finally {
+      B(false);
+    }
+  }
+  async function upload(files: File[]) {
+    if (!files.length) return;
+    U(true);
+    R([]);
+    for (const file of files) {
+      let result = "Sin conexión";
+      try {
+        const response = await fetch(
+          "/api/upload/" + encodeURIComponent(file.name),
+          { method: "POST", headers: { "X-Cineorbe": "upload" }, body: file },
+        );
+        result = response.ok
+          ? "Importado"
+          : response.status === 409
+            ? "Ya existe"
+            : response.status === 413
+              ? "Supera 32 GiB"
+              : response.status === 400
+                ? "Vídeo no válido"
+                : "Comprueba la sesión y los permisos de escritura";
+      } catch {}
+      R((old) => [...old, file.name + " · " + result]);
+    }
+    U(false);
+    refresh();
+  }
+  return (
+    <dialog
+      className="panel"
+      ref={dialog}
+      onCancel={(e) => {
+        if (uploading) e.preventDefault();
+      }}
+      onClose={close}
+    >
+      <button
+        className="close"
+        aria-label="Cerrar panel"
+        disabled={uploading}
+        onClick={() => dialog.current?.close()}
+      >
+        <X />
+      </button>
+      <small>Administración</small>
+      <h2>Tu servidor</h2>
+      {stats && (
+        <div className="stats">
+          <div>
+            <b>{stats.total}</b>Vídeos
+          </div>
+          <div>
+            <b>{stats.ready}</b>Analizados
+          </div>
+          <div>
+            <b>{stats.busy ? "En uso" : "Libre"}</b>Conversión
+          </div>
+        </div>
+      )}
+      <p>
+        Importa vídeos de hasta 32 GiB en <b>media/Importados</b> o añade
+        carpetas en <b>media/</b> desde el servidor.
+      </p>
+      <label className="upload">
+        <Upload size={18} />
+        {uploading ? "Importando…" : "Importar vídeos"}
+        <input
+          type="file"
+          accept=".mp4,.webm,.mkv,.m4v,.mov,.avi"
+          multiple
+          disabled={uploading}
+          onChange={(e) => {
+            upload(Array.from(e.target.files || []));
+            e.target.value = "";
+          }}
+        />
+      </label>
+      <button
+        onClick={() =>
+          request("scan", {})
+            .then(() => R(["Análisis solicitado."]))
+            .catch((e) => R([String(e)]))
+        }
+      >
+        Analizar ahora
+      </button>
+      <div role="status">
+        {report.map((r, i) => (
+          <p key={i}>{r}</p>
+        ))}
+      </div>
+      <hr />
+      <h2>Cuentas y permisos</h2>
+      <label>
+        Cuenta
+        <select
+          value={id}
+          onChange={(e) => {
+            I(+e.target.value);
+            M("");
+          }}
+        >
+          <option value={0}>Crear cuenta</option>
+          {profiles
+            .filter((p) => p.id !== 1)
+            .map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+                {p.enabled ? "" : " · Pendiente de activación"}
+              </option>
+            ))}
+        </select>
+      </label>
+      <form key={id + String(!!stats)} onSubmit={save}>
+        <label>
+          Nombre
+          <input
+            name="name"
+            required
+            maxLength={32}
+            defaultValue={user?.name}
+          />
+        </label>
+        <Password optional={user?.enabled} />
+        <label>
+          Acceso a vídeos
+          <select
+            name="folder"
+            required
+            defaultValue={
+              user?.folder == null ? "!" : user.folder ? "/" + user.folder : "*"
+            }
+          >
+            <option disabled value="!">
+              Selecciona el acceso
+            </option>
+            <option value="*">Toda la biblioteca</option>
+            {stats?.folders.map((f) => (
+              <option key={f} value={"/" + f}>
+                Solo {f}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p>
+          Las cuentas limitadas solo ven esa carpeta y sus subcarpetas. Editar
+          una cuenta cierra sus sesiones.
+        </p>
+        <button type="submit" disabled={saving || !stats}>
+          {id ? "Guardar cambios" : "Crear cuenta"}
+        </button>
+        <div role="status">{message}</div>
+      </form>
+    </dialog>
+  );
+}
+export function Access({
+  children,
+}: {
+  children: (
+    id: number,
+    controls: React.ReactNode,
+    open: () => void,
+  ) => React.ReactNode;
+}) {
+  const [session, S] = useState<Session>(),
+    [admin, A] = useState(false),
+    [error, E] = useState(""),
+    [busy, B] = useState(false),
+    [version, V] = useState(0);
+  async function update() {
+    S(await (await request("session")).json());
+  }
+  useEffect(() => {
+    update().catch(() => E("No se pudo conectar al servidor."));
+    const changed = (e: StorageEvent) => {
+      if (e.key === "cineorbe.auth") location.reload();
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, []);
+  async function authenticate(path: string, data: unknown) {
+    B(true);
+    E("");
+    try {
+      await request(path, data);
+      localStorage.setItem("cineorbe.auth", String(Date.now()));
+      await update();
+    } catch (e) {
+      E(String(e));
+    } finally {
+      B(false);
+    }
+  }
+  if (!session) return <main>{error || "Cargando…"}</main>;
+  const { current, profiles, setup } = session;
+  if (!current)
+    return (
+      <main>
+        <article className="welcome">
+          <strong>
+            <img src="/icon.svg" alt="" />
+            cineorbe
+          </strong>
+          <form
+            className="signin"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const data = Object.fromEntries(new FormData(e.currentTarget));
+              authenticate(setup ? "setup" : "login", {
+                ...data,
+                id: Number(data.id),
+              });
+            }}
+          >
+            <small>{setup ? "Primer inicio" : "Tu biblioteca"}</small>
+            <h2>{setup ? "Configura Cineorbe" : "¿Quién va a ver?"}</h2>
+            {setup ? (
+              <>
+                <p>
+                  Crea la cuenta administradora. Después podrás importar vídeos
+                  y configurar el acceso de tu familia.
+                </p>
+                <label>
+                  Nombre
+                  <input
+                    name="name"
+                    required
+                    autoComplete="username"
+                    maxLength={32}
+                    defaultValue="Principal"
+                  />
+                </label>
+              </>
+            ) : (
+              <label>
+                Cuenta
+                <select name="id">
+                  {profiles
+                    .filter((p) => p.enabled)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+            <Password login={!setup} />
+            <div role="alert">{error}</div>
+            <button type="submit" disabled={busy}>
+              {busy ? "Un momento…" : setup ? "Crear administrador" : "Entrar"}
+              <ArrowRight size={18} />
+            </button>
+          </form>
+        </article>
+      </main>
+    );
+  const open = () => A(true);
+  const controls = (
+    <div className="profiles">
+      {current === 1 && (
+        <button
+          onClick={open}
+          aria-label="Administración"
+          title="Administración"
+        >
+          <Settings size={18} />
+        </button>
+      )}
+      <button
+        aria-label="Salir"
+        title={"Salir · " + profiles.find((p) => p.id === current)?.name}
+        onClick={() => authenticate("logout", {})}
+      >
+        <span>{profiles.find((p) => p.id === current)?.name}</span>
+        <LogOut size={17} />
+      </button>
+    </div>
+  );
+  return (
+    <>
+      {error && <div role="alert">{error}</div>}
+      <React.Fragment key={version}>
+        {children(current, controls, open)}
+      </React.Fragment>
+      {admin && (
+        <Admin
+          profiles={profiles}
+          update={update}
+          close={() => {
+            A(false);
+            V((v) => v + 1);
+          }}
+        />
+      )}
+    </>
+  );
+}

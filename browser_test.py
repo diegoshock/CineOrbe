@@ -1,5 +1,6 @@
 """Run from the repository root after building the server and web client."""
 import os
+import secrets
 import shutil
 import subprocess
 import tempfile
@@ -22,13 +23,23 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as playwright:
         page = browser.new_page(viewport={"width": 390, "height": 840})
         assert server.poll() is None
         page.goto("http://127.0.0.1:8080")
-        page.locator("article").wait_for()
+        password = secrets.token_hex(10)
+        page.locator('input[name="password"]').fill(password)
+        page.get_by_text("Crear administrador").click()
+        page.get_by_role("button",name="Importar vídeos",exact=True).click()
         subprocess.run([
             "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
             "testsrc2=size=320x180", "-t", "12", "-c:v", "libvpx",
-            "media/Demo.S01E02.webm"
+            "Demo.S01E02.webm"
         ], cwd=temp, check=True)
-        page.locator("article button").click()
+        page.locator('input[type=file]').set_input_files(str(Path(temp)/"Demo.S01E02.webm"))
+        page.get_by_text("Demo.S01E02.webm · Importado").wait_for()
+        page.locator('input[name=name]').fill("Ana")
+        page.locator('input[name=password]').fill(password)
+        page.locator('select[name=folder]').select_option("/Importados")
+        page.get_by_role("button",name="Crear cuenta",exact=True).click()
+        page.get_by_text("Cambios guardados.").wait_for()
+        page.get_by_label("Cerrar panel").click()
         page.locator(".grid button").click()
         page.wait_for_function('document.querySelector("video")?.currentTime > 1')
         page.locator("section button").first.click()
@@ -36,17 +47,19 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as playwright:
         page.locator(".grid progress").wait_for()
         page.get_by_text("Series", exact=True).click()
         expect(page.locator("section h2")).to_have_text("Demo · Temporada 1", timeout=95000)
-        page.get_by_text("+ Perfil", exact=True).click()
-        page.get_by_label("Nombre del perfil").fill("Ana")
-        page.get_by_text("Crear perfil", exact=True).click()
-        expect(page.get_by_label("Perfil activo")).to_have_value("2")
-        page.get_by_text("Continuar viendo").click()
-        expect(page.get_by_text("Sin resultados")).to_be_visible()
-        page.reload()
-        expect(page.get_by_label("Perfil activo")).to_have_value("2")
-        page.get_by_label("Perfil activo").select_option("1")
-        page.get_by_text("Continuar viendo").click()
-        page.locator(".grid progress").wait_for()
+        for account in ["2", "1"]:
+            page.get_by_label("Salir", exact=True).click()
+            page.locator("select[name=id]").select_option(account)
+            page.locator('input[name=password]').fill(password)
+            page.get_by_text("Entrar",exact=True).click()
+            page.locator(".grid button").wait_for()
+            page.reload()
+            page.get_by_text("Continuar viendo").click()
+            if account == "2":
+                expect(page.get_by_text("Sin resultados")).to_be_visible()
+                expect(page.get_by_label("Administración")).to_have_count(0)
+            else:
+                page.locator(".grid progress").wait_for()
         browser.close()
     finally:
         server.terminate()

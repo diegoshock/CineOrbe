@@ -1,3 +1,4 @@
+import { Access } from "./accounts";
 import {
   Play,
   Info,
@@ -42,6 +43,13 @@ function Player({
     [status, setStatus] = useState(""),
     [url, setUrl] = useState("/media/" + i.id + "/video");
   const resume = useRef(i.time);
+  const stopped = useRef(false);
+  useEffect(
+    () => () => {
+      stopped.current = true;
+    },
+    [],
+  );
   function save() {
     const v = video.current;
     if (v?.readyState && v.currentTime > 0) {
@@ -51,14 +59,23 @@ function Player({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(resume.current),
         keepalive: true,
-      }).catch(() => setStatus("Error al guardar el progreso"));
+      })
+        .then((r) => {
+          if (!r.ok)
+            setStatus("No se guardó el progreso. Comprueba tu sesión.");
+        })
+        .catch(() => setStatus("Error al guardar el progreso"));
     }
   }
   useEffect(() => {
     const v = video.current!;
     let h: Hls | undefined;
     if (url.endsWith("m3u8") && Hls.isSupported()) {
-      h = new Hls();
+      h = new Hls({ startPosition: resume.current });
+      h.on(Hls.Events.ERROR, (_, info) => {
+        if (info.fatal)
+          setStatus("No se pudo reproducir HLS. Puedes volver al original.");
+      });
       h.loadSource(url);
       h.attachMedia(v);
     } else v.src = url;
@@ -73,7 +90,9 @@ function Player({
     };
   }, [url]);
   async function convert() {
-    setStatus("Preparando el vídeo completo…");
+    video.current?.pause();
+    save();
+    setStatus("Preparando los primeros segundos…");
     try {
       const r = await fetch("/api/convert/" + i.id + "/" + audio, {
         method: "POST",
@@ -84,8 +103,26 @@ function Player({
         throw Error(
           r.status === 429 ? "Servidor ocupado" : "No se pudo convertir",
         );
-      save();
-      setUrl(await r.json());
+      const manifest = await r.json();
+      // An EVENT playlist grows as FFmpeg encodes. Wait for a saved seek point.
+      while (resume.current > 0 && !stopped.current) {
+        const playlist = await fetch(manifest);
+        if (!playlist.ok) throw Error("La conversión se interrumpió.");
+        const body = await playlist.text();
+        const available = Array.from(
+          body.matchAll(/#EXTINF:([0-9.]+)/g),
+        ).reduce((sum, m) => sum + Number(m[1]), 0);
+        if (body.includes("#EXT-X-ENDLIST") || available > resume.current + 1)
+          break;
+        setStatus(
+          "Preparando tu posición · " +
+            Math.floor((available / resume.current) * 100) +
+            " %",
+        );
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+      if (stopped.current) return;
+      setUrl(manifest);
       setStatus("");
     } catch (e) {
       setStatus(String(e));
@@ -139,110 +176,29 @@ function Player({
       <button disabled={status.startsWith("Preparando")} onClick={convert}>
         Convertir a HLS
       </button>{" "}
-      {status}
+      {url.endsWith("m3u8") && (
+        <button
+          onClick={() => {
+            save();
+            setUrl("/media/" + i.id + "/video");
+            setStatus("");
+          }}
+        >
+          Volver al original
+        </button>
+      )}
+      <span role="status">{status}</span>
     </section>
   );
 }
 const tabs = ["Inicio", "Películas", "Series", "Continuar viendo", "Historial"];
-type Profile = { id: number; name: string };
 function App() {
-  const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [active, choose] = useState(
-    Number(localStorage.getItem("cineorbe.profile")) || 1,
-  );
-  const [error, message] = useState("");
-  const dialog = useRef<HTMLDialogElement>(null);
-  function select(id: number) {
-    localStorage.setItem("cineorbe.profile", String(id));
-    choose(id);
-  }
-  useEffect(() => {
-    fetch("/api/profiles")
-      .then((r) => {
-        if (!r.ok) throw Error();
-        return r.json();
-      })
-      .then((list: Profile[]) => {
-        setProfiles(list);
-        if (!list.some((p) => p.id === active)) select(1);
-      })
-      .catch(() =>
-        message("No se pudieron cargar los perfiles. Recarga la página."),
-      );
-  }, []);
-  async function create(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const name = String(new FormData(form).get("name")).trim();
-    if (!name) return message("Escribe un nombre");
-    try {
-      const r = await fetch("/api/profiles", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(name),
-      });
-      if (r.status === 409) return message("Ese perfil ya existe");
-      if (!r.ok) throw Error();
-      const id = await r.json();
-      setProfiles((list) => [...list, { id, name }]);
-      select(id);
-      form.reset();
-      dialog.current?.close();
-    } catch {
-      message("No se pudo crear el perfil");
-    }
-  }
-  if (!profiles.length) return <main>{error || "Cargando perfiles…"}</main>;
   return (
-    <>
-      <Library
-        key={active}
-        profile={active}
-        controls={
-          <div className="profiles">
-            <select
-              aria-label="Perfil activo"
-              value={active}
-              onChange={(e) => select(Number(e.target.value))}
-            >
-              {profiles.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-            <button
-              onClick={() => {
-                message("");
-                dialog.current?.showModal();
-              }}
-            >
-              + Perfil
-            </button>
-          </div>
-        }
-      />
-      <dialog ref={dialog}>
-        <form onSubmit={create}>
-          <h2>Nuevo perfil</h2>
-          <p>
-            Tu historial será independiente. Todos podrán cambiar de perfil.
-          </p>
-          <input
-            name="name"
-            aria-label="Nombre del perfil"
-            placeholder="Nombre"
-            maxLength={32}
-            required
-          />
-          <p role="alert">{error}</p>
-          <button type="button" onClick={() => dialog.current?.close()}>
-            Cancelar
-          </button>{" "}
-          <button type="submit">Crear perfil</button>
-        </form>
-      </dialog>
-    </>
+    <Access>
+      {(profile, controls, open) => (
+        <Library profile={profile} controls={controls} open={open} />
+      )}
+    </Access>
   );
 }
 function details(i: Item) {
@@ -351,10 +307,12 @@ function pulse(e: MouseEvent) {
 }
 document.addEventListener("click", pulse, true);
 function Library({
+  open,
   profile,
   controls,
 }: {
   profile: number;
+  open: () => void;
   controls: React.ReactNode;
 }) {
   const [items, set] = useState<Item[]>(),
@@ -365,6 +323,10 @@ function Library({
   async function refresh() {
     try {
       const r = await fetch("/api/library?profile=" + profile);
+      if (r.status === 401) {
+        location.reload();
+        return;
+      }
       if (!r.ok) throw Error();
       set(await r.json());
       E("");
@@ -496,11 +458,17 @@ function Library({
               <br />
               tus reglas<span>.</span>
             </h1>
-            <p>
-              Guarda tus películas y series en la carpeta <b>media/</b> del
-              servidor. Cineorbe las encontrará automáticamente.
-            </p>
-            <button onClick={refresh}>Buscar vídeos →</button>
+            {profile === 1 ? (
+              <>
+                <p>
+                  Importa vídeos desde tu dispositivo o añade carpetas en{" "}
+                  <b>media/</b> en el servidor.
+                </p>
+                <button onClick={open}>Importar vídeos</button>
+              </>
+            ) : (
+              <p>Aún no hay vídeos disponibles para tu cuenta.</p>
+            )}
           </article>
         ) : (
           <>

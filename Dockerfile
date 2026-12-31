@@ -3,7 +3,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN --mount=type=secret,id=ca NODE_EXTRA_CA_CERTS=/run/secrets/ca npm ci
 COPY public public
-COPY index.html main.tsx style.css ./
+COPY index.html accounts.tsx main.tsx style.css ./
 RUN npm run build
 
 FROM rust:bookworm AS server

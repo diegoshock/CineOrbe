@@ -7,6 +7,7 @@ services:
       - "127.0.0.1:8080:8080"
     volumes:
       - ./media:/app/media:ro
+      - ./media/Importados:/app/media/Importados
       - ./data:/app/data
     environment:
       CINEORBE_NETWORK: "1"

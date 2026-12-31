@@ -1,0 +1,248 @@
+use super::*;
+use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
+use axum::http::{HeaderMap, header};
+use rand::{RngCore, rngs::OsRng};
+use rusqlite::params;
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+const DENIED: Error = StatusCode::UNAUTHORIZED;
+const BUSY: Error = StatusCode::TOO_MANY_REQUESTS;
+static HASHERS: Semaphore = Semaphore::const_new(2);
+static FAILURES: LazyLock<Mutex<HashMap<i64, Vec<Instant>>>> = LazyLock::new(Default::default);
+
+#[derive(Clone)]
+pub struct User {
+    pub id: i64,
+    pub folder: String,
+}
+impl User {
+    pub fn admin(&self) -> Result<(), Error> {
+        if self.id == 1 {
+            Ok(())
+        } else {
+            Err(StatusCode::FORBIDDEN)
+        }
+    }
+    pub fn allows(&self, p: &std::path::Path) -> bool {
+        self.folder.is_empty() || p.starts_with(std::path::Path::new("media").join(&self.folder))
+    }
+}
+pub fn init(db: &Connection) {
+    db.execute_batch("CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY,hash TEXT NOT NULL,folder TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,id INTEGER NOT NULL,expires INTEGER NOT NULL);
+ DELETE FROM sessions WHERE expires<=unixepoch();").unwrap()
+}
+fn token(headers: &HeaderMap) -> String {
+    let raw = headers
+        .get(header::COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .split(';')
+        .find_map(|c| c.trim().strip_prefix("cineorbe="))
+        .unwrap_or("");
+    digest(raw)
+}
+fn digest(raw: &str) -> String {
+    format!("{:x}", Sha256::digest(raw))
+}
+fn user(headers: &HeaderMap) -> Result<Option<User>, Error> {
+    db()?.query_row("SELECT id,folder FROM sessions JOIN accounts USING(id) WHERE token=? AND expires>unixepoch()",[token(headers)],|r|Ok(User{id:r.get(0)?,folder:r.get(1)?})).optional().map_err(|_|FAIL)
+}
+pub async fn protect(mut req: Request, next: axum::middleware::Next) -> Result<Response, Error> {
+    let u = user(req.headers())?.ok_or(DENIED)?;
+    req.extensions_mut().insert(u);
+    Ok(next.run(req).await)
+}
+pub async fn state(headers: HeaderMap) -> Result<Json<Value>, Error> {
+    let db = db()?;
+    let current = user(&headers)?.map(|u| u.id);
+    let mut q=db.prepare("SELECT p.id,p.name,a.folder FROM profiles p LEFT JOIN accounts a USING(id) ORDER BY p.id").map_err(|_|FAIL)?;
+    let profiles=q.query_map([],|r|{
+ let folder=r.get::<_,Option<String>>(2)?;
+ Ok(json!({"id":r.get::<_,i64>(0)?,"name":r.get::<_,String>(1)?,"enabled":folder.is_some(),"folder":if current==Some(1){folder}else{None}}))
+ }).map_err(|_|FAIL)?.collect::<Result<Vec<_>,_>>().map_err(|_|FAIL)?;
+    Ok(Json(
+        json!({"current":current,"setup":profiles[0]["enabled"]==false,"profiles":profiles}),
+    ))
+}
+fn field<'a>(data: &'a Value, key: &str) -> Result<&'a str, Error> {
+    data[key].as_str().ok_or(BAD)
+}
+async fn hash(password: &str) -> Result<String, Error> {
+    if !(10..=128).contains(&password.chars().count()) {
+        return Err(BAD);
+    }
+    let permit = HASHERS.try_acquire().map_err(|_| BUSY)?;
+    let secret = password.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        Argon2::default()
+            .hash_password(secret.as_bytes(), &SaltString::generate(&mut OsRng))
+            .map(|v| v.to_string())
+            .map_err(|_| FAIL)
+    })
+    .await
+    .map_err(|_| FAIL)?
+}
+fn name(data: &Value) -> Result<&str, Error> {
+    let s = field(data, "name")?.trim();
+    if s.is_empty() || s.chars().count() > 32 || s.chars().any(char::is_control) {
+        return Err(BAD);
+    }
+    Ok(s)
+}
+fn issue(headers: &HeaderMap, id: i64, expected: &str) -> Result<Response, Error> {
+    let mut b = [0u8; 32];
+    OsRng.fill_bytes(&mut b);
+    let raw = digest(&format!("{b:?}"));
+    let db = db()?;
+    db.execute(
+        "DELETE FROM sessions WHERE token=? OR expires<=unixepoch()",
+        [token(headers)],
+    )
+    .map_err(|_| FAIL)?;
+    if db.execute("INSERT INTO sessions SELECT ?,id,unixepoch()+43200 FROM accounts WHERE id=? AND hash=?",params![digest(&raw),id,expected]).map_err(|_|FAIL)?!=1{return Err(DENIED)}
+    let secure = if env::var("CINEORBE_SECURE").as_deref() == Ok("1") {
+        "; Secure"
+    } else {
+        ""
+    };
+    Ok((
+        [(
+            header::SET_COOKIE,
+            format!("cineorbe={raw}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200{secure}"),
+        )],
+        Json(id),
+    )
+        .into_response())
+}
+pub async fn setup(headers: HeaderMap, Json(data): Json<Value>) -> Result<Response, Error> {
+    let name = name(&data)?;
+    let pass = hash(field(&data, "password")?).await?;
+    let mut db = db()?;
+    let tx = db.transaction().map_err(|_| FAIL)?;
+    tx.execute("INSERT INTO accounts VALUES(1,?,'')", [&pass])
+        .map_err(|_| StatusCode::CONFLICT)?;
+    tx.execute("UPDATE profiles SET name=? WHERE id=1", [name])
+        .map_err(|_| StatusCode::CONFLICT)?;
+    tx.commit().map_err(|_| FAIL)?;
+    issue(&headers, 1, &pass)
+}
+pub async fn login(headers: HeaderMap, Json(data): Json<Value>) -> Result<Response, Error> {
+    let id = data["id"].as_i64().ok_or(BAD)?;
+    let secret = field(&data, "password")?.to_owned();
+    let expected: String = db()?
+        .query_row("SELECT hash FROM accounts WHERE id=?", [id], |r| r.get(0))
+        .map_err(|_| DENIED)?;
+    let permit = HASHERS.try_acquire().map_err(|_| BUSY)?;
+    {
+        let mut guard = FAILURES.lock().unwrap();
+        let attempts = guard.entry(id).or_default();
+        attempts.retain(|t| t.elapsed() < Duration::from_secs(60));
+        if attempts.len() >= 6 {
+            return Err(BUSY);
+        }
+        attempts.push(Instant::now());
+    }
+    let verified = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        Argon2::default()
+            .verify_password(
+                secret.as_bytes(),
+                &PasswordHash::new(&expected).map_err(|_| FAIL)?,
+            )
+            .map_err(|_| DENIED)?;
+        Ok::<_, Error>(expected)
+    })
+    .await
+    .map_err(|_| FAIL)??;
+    FAILURES.lock().unwrap().remove(&id);
+    issue(&headers, id, &verified)
+}
+pub async fn logout(headers: HeaderMap, Json(_): Json<Value>) -> Result<(), Error> {
+    db()?
+        .execute("DELETE FROM sessions WHERE token=?", [token(&headers)])
+        .map_err(|_| FAIL)?;
+    Ok(())
+}
+pub async fn manage(
+    Extension(u): Extension<User>,
+    Json(data): Json<Value>,
+) -> Result<Json<i64>, Error> {
+    u.admin()?;
+    let folder = field(&data, "folder")?;
+    if !folder.is_empty() && !folders().contains(&folder.to_owned()) {
+        return Err(BAD);
+    }
+    let id = data["id"].as_i64().ok_or(BAD)?;
+    if id == 1 {
+        return Err(BAD);
+    }
+    let name = name(&data)?;
+    let pass = field(&data, "password")?;
+    let encoded = if pass.is_empty() && id != 0 {
+        None
+    } else {
+        Some(hash(pass).await?)
+    };
+    let mut db = db()?;
+    let tx = db.transaction().map_err(|_| FAIL)?;
+    let id = if id == 0 {
+        tx.execute("INSERT INTO profiles(name) VALUES(?)", [name])
+            .map_err(|_| StatusCode::CONFLICT)?;
+        tx.last_insert_rowid()
+    } else {
+        if tx
+            .execute("UPDATE profiles SET name=? WHERE id=?", params![name, id])
+            .map_err(|_| StatusCode::CONFLICT)?
+            != 1
+        {
+            return Err(BAD);
+        }
+        id
+    };
+    if let Some(encoded) = encoded {
+        tx.execute(
+            "INSERT OR REPLACE INTO accounts VALUES(?,?,?)",
+            params![id, encoded, folder],
+        )
+        .map_err(|_| FAIL)?;
+    } else if tx
+        .execute(
+            "UPDATE accounts SET folder=? WHERE id=?",
+            params![folder, id],
+        )
+        .map_err(|_| FAIL)?
+        != 1
+    {
+        return Err(BAD);
+    }
+    tx.execute("DELETE FROM sessions WHERE id=?", [id])
+        .map_err(|_| FAIL)?;
+    tx.commit().map_err(|_| FAIL)?;
+    Ok(Json(id))
+}
+fn folders() -> Vec<String> {
+    let mut list = std::fs::read_dir("media")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect::<Vec<_>>();
+    list.sort();
+    list
+}
+pub async fn stats(Extension(u): Extension<User>) -> Result<Json<Value>, Error> {
+    u.admin()?;
+    let all = files();
+    let ready = all
+        .iter()
+        .filter(|(id, _)| std::path::Path::new(&format!("data/assets/{id}.json")).exists())
+        .count();
+    Ok(Json(
+        json!({"folders":folders(),"total":all.len(),"ready":ready,"busy":JOB.available_permits()==0}),
+    ))
+}

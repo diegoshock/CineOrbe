@@ -1,66 +1,65 @@
 # Cineorbe
+
 Tus películas, tu mundo, tus reglas.
 
-Prototipo local de un servidor multimedia personal. Incluye un cliente web responsive, Axum, SQLite y un auxiliar Python para FFprobe, miniaturas y TMDB.
+Servidor multimedia doméstico en Rust con interfaz en español. Esta versión está pensada para uso local. No publiques el puerto 8080 directamente en Internet.
 
-## Inicio local
+## Paquete compilado de Linux
 
-Requiere Rust estable con Cargo, compilador C, Node 24 con npm, Python 3, FFmpeg con libx264 y FFprobe en PATH.
+Descomprime el paquete en una carpeta donde puedas escribir. Se ha compilado en Debian 13 para x86_64. Necesitas Python 3, FFmpeg con libx264 y FFprobe en PATH. En Debian puedes instalar las dependencias con `sudo apt install python3 ffmpeg`. Abre una terminal en la carpeta y ejecuta `sh iniciar.sh`. Mantén la terminal abierta mientras usas el servidor. Para detenerlo pulsa Ctrl+C.
+
+## Primera sesión
+
+1. En la misma máquina, abre `http://127.0.0.1:8080`. Configura primero el administrador en una máquina de confianza. Quien complete ese paso tendrá el control de la biblioteca. Usa una contraseña de entre 10 y 128 caracteres y guárdala de forma segura. No hay recuperación por correo.
+2. Pulsa **Importar vídeos** o entra en **Administración** con el engranaje. Puedes seleccionar varios archivos de confianza. Se copian uno por uno en `media/Importados`, sin reemplazar archivos existentes. El límite es de 32 GiB por vídeo. Hace falta espacio para la copia y un sistema de archivos con enlaces duros. El navegador debe permanecer abierto durante la importación.
+3. También puedes copiar archivos o montar carpetas bajo `media/`. No se siguen enlaces simbólicos. Se admiten MP4, MKV, WebM, AVI, M4V y MOV. Usa nombres como `Viaje.S02E03.mkv` y coloca los subtítulos WebVTT en `Viaje.S02E03.vtt`. El panel permite solicitar un análisis. La web se actualiza cada 30 segundos y el servidor busca metadatos pendientes cada minuto.
+4. Para dar acceso limitado, crea por ejemplo `media/Familia` y coloca allí los vídeos permitidos. En **Cuentas y permisos**, elige **Crear cuenta**, escribe un nombre y una contraseña y selecciona **Solo Familia**. La restricción incluye las subcarpetas. No se filtra por clasificación de edad. El acceso a **Importados** incluye todo lo subido por el navegador.
+5. Cierra sesión con el icono de salida para cambiar de cuenta. La sesión dura 12 horas. Solo el administrador puede importar, analizar o editar cuentas. Modificar una cuenta revoca sus sesiones. La pantalla de acceso muestra los nombres de las cuentas habilitadas.
+
+### Actualizar desde la versión de perfiles
+
+Detén el servidor y guarda una copia de `data/` y `media/`. Conserva esas carpetas al cambiar de versión. El asistente asigna al administrador el historial de Principal. Las demás cuentas conservan su historial y quedan desactivadas hasta que el administrador seleccione cada una en el panel, le asigne una contraseña y confirme el acceso. No mezcles ejecutables de distintas versiones con la misma base de datos.
+
+## Compilar desde el código
+
+Requiere Rust estable, compilador C, Node 24, npm y las dependencias de reproducción anteriores.
 
 ```sh
 npm ci
 npm run build
 cargo build --locked
 npm test
-cargo run --locked
+sh iniciar.sh
 ```
 
-Abre el puerto 8080 en la máquina del servidor. Copia vídeos de confianza en media/ y pulsa Actualizar. Se admiten MP4, MKV, WebM, MOV, AVI y M4V. Para series usa nombres como Viaje.S02E03.mkv. Para subtítulos añade Viaje.S02E03.vtt. El servidor recorre subdirectorios, sin seguir enlaces simbólicos. La web refresca cada 30 segundos y el análisis en segundo plano vuelve a buscar archivos cada minuto.
-
-El servidor local escucha en 127.0.0.1 sin contraseña por defecto. Para activar HTTP Basic define CINEORBE_PASSWORD con al menos 12 bytes y usa el nombre cineorbe. CINEORBE_NETWORK=1 junto con esa contraseña permite escuchar en todas las interfaces. Usa solo en redes aisladas con TLS mediante un proxy o VPN. No expongas el puerto directamente a Internet. Los perfiles familiares comparten acceso a todos los vídeos. Cada uno tiene su propio historial. Cualquier persona con acceso puede cambiar de perfil. El historial anterior queda en Principal.
+La prueba de integración usa Bash, curl, OpenSSL, FFmpeg y un directorio temporal. Para probar la interfaz ejecuta `python3 browser_test.py` con Playwright para Python y Chromium instalados. Ambas pruebas requieren el puerto 8080 libre y se ejecutan por separado.
 
 ## Docker Compose en Linux
 
-Define CINEORBE_PASSWORD en el entorno o en .env sin versionarlo. El contenedor escribe en data/ y lee media/ en modo de solo lectura.
+Define `CINEORBE_PASSWORD` en el entorno o en un archivo .env privado con al menos 12 bytes. Esta contraseña sirve para HTTP Basic, una protección adicional del contenedor con el usuario `cineorbe`. El asistente de cuentas se abre después. Usa una contraseña distinta para el administrador.
 
 ```sh
-mkdir -p media data
+mkdir -p media/Importados data
 CINEORBE_UID=$(id -u) CINEORBE_GID=$(id -g) docker compose up --build
 ```
 
-El puerto publicado se limita a la máquina local.
+Compose publica el servicio solo en la interfaz local. Monta media en modo de solo lectura salvo Importados. En ejecución nativa se escucha en 127.0.0.1 por defecto. Solo al definir tanto CINEORBE_PASSWORD como CINEORBE_NETWORK=1 se escucha en todas las interfaces. Si usas una red privada, protege el tráfico mediante VPN o TLS y configura CINEORBE_SECURE=1 para cookies exclusivas de HTTPS cuando corresponda. Con una CA interna en Debian puedes pasar el almacén de confianza al compilar con `docker build --secret id=ca,src=/etc/ssl/certs/ca-certificates.crt -t cineorbe:local .`.
 
-## Reproducción y datos
+## Reproducción
 
-La reproducción directa depende de los códecs del navegador. Elige una pista y pulsa Convertir a HLS si necesitas H.264/AAC. El servidor procesa un archivo completo a la vez, con dos hilos de codificación y una sola calidad. Espera a que termine. Para probar NVENC en una máquina compatible usa ENCODER=h264_nvenc en ejecución nativa. No hay detección de GPU.
+La reproducción directa usa los códecs del navegador. Si no reconoce el formato, selecciona el audio y pulsa **Convertir a HLS**. FFmpeg produce H.264/AAC en segmentos de tres segundos. Puedes empezar a ver los segmentos ya preparados mientras se convierten los siguientes. Al reanudar, espera a que se alcance tu posición. Solo hay una conversión simultánea y una calidad. La conversión continúa aunque salgas del reproductor y puede consumir bastante espacio. Para probar NVENC en un equipo compatible define ENCODER=h264_nvenc en ejecución nativa.
 
-El progreso se guarda en data/library.db. Mover o modificar un vídeo cambia su identificador. Con el servidor detenido puedes retirar conversiones de data/hls y temporales data/tmp-* para recuperar espacio. No hay limpieza automática.
+Los datos de las cuentas y el progreso se conservan en data/library.db. Mover o modificar un archivo cambia su identificador. Con el servidor detenido puedes retirar las conversiones de data/hls y los temporales data/tmp-*. No hay limpieza automática.
 
-TMDB_TOKEN es opcional. Al definirlo, el auxiliar consulta títulos en TMDB y descarga carteles durante el primer análisis. Sin token, genera imágenes locales. Para repetir una búsqueda retira los archivos correspondientes de data/assets con el servidor detenido. Este producto utiliza la API de TMDB pero no está respaldado ni certificado por TMDB. Consulta las condiciones de atribución antes de distribuirlo.
+TMDB_TOKEN es opcional. Al definirlo, se envían títulos a TMDB para descargar fichas, carátulas y fondos en el primer análisis. Sin él se usan miniaturas locales. Para repetir una búsqueda retira los archivos correspondientes de data/assets con el servidor detenido. Este producto utiliza la API de TMDB pero no está respaldado ni certificado por TMDB. Consulta sus condiciones antes de distribuirlo.
 
-## API
+## API local
 
-- GET /api/library devuelve títulos, carpetas, pistas, duración y progreso.
-- GET /media/{id}/video admite Range. GET /media/{id}/subs devuelve WebVTT.
-- POST /api/progress/{id} recibe un número JSON en segundos.
-- POST /api/convert/{id}/{audio} recibe {} como JSON y devuelve la ruta HLS como cadena JSON. El índice de audio empieza en cero. Devuelve 429 si ya está convirtiendo.
+Todas las operaciones privadas usan la cookie de sesión HttpOnly y SameSite Strict. El servidor determina la cuenta desde la sesión. Los POST usan JSON salvo la importación.
 
-npm test requiere Bash, curl, OpenSSL y el puerto 8080 libre. Usa una carpeta temporal y un vídeo sintético. No modifica la biblioteca personal.
-
-## Pendiente
-
-Cuentas individuales, asistente gráfico de configuración, streaming adaptativo en tiempo real, gestión de cuotas, acceso remoto integrado, clientes nativos de escritorio, móvil y TV, Chromecast y extensiones.
-
-La prueba opcional `python3 browser_test.py` usa Playwright para Python y Chromium. Comprueba el flujo móvil, la reanudación en la biblioteca y la agrupación automática. Puede tardar más de un minuto por el intervalo de escaneo.
-
-Si el entorno usa una CA interna de confianza, puedes compilar con `docker build --secret id=ca,src=/etc/ssl/certs/ca-certificates.crt -t cineorbe:local .` para pasar el paquete de certificados de Debian a los pasos de descarga.
-
-## Perfiles familiares
-
-Usa **+ Perfil** para crear un perfil y el selector de la cabecera para cambiarlo. El navegador recuerda tu elección. Todos los perfiles comparten la contraseña del servidor y cualquiera puede consultar los demás historiales. No hay PIN ni control parental.
-
-En el primer arranque se migra el historial compartido al perfil Principal en una transacción de SQLite. Antes de actualizar una instalación existente, detén el servidor y guarda una copia de data/library.db para poder volver a la versión anterior.
-
-- GET /api/profiles devuelve los perfiles.
-- POST /api/profiles recibe el nombre como cadena JSON de hasta 32 caracteres y devuelve el identificador.
-- GET /api/library y POST /api/progress/{id} aceptan el parámetro de consulta profile con el identificador numérico. Si se omite se usa Principal.
+- GET /api/session devuelve el estado de configuración, las cuentas y el identificador activo.
+- POST /api/setup recibe name y password una sola vez. POST /api/login recibe id y password. POST /api/logout recibe {}.
+- GET /api/admin devuelve estadísticas y carpetas. POST /api/admin recibe id (0 para crear), name, password y folder (vacío para permitir toda la biblioteca). Una contraseña vacía conserva la actual al editar una cuenta activa.
+- POST /api/scan recibe {}. POST /api/upload/{nombre} recibe los bytes del archivo y la cabecera X-Cineorbe con valor upload.
+- GET /api/library devuelve los vídeos visibles y el progreso individual. GET /media/{id}/video admite Range. GET /media/{id}/subs sirve WebVTT.
+- POST /api/progress/{id} recibe segundos como número JSON. POST /api/convert/{id}/{audio} recibe {} y devuelve la ruta de la lista HLS. El índice de audio empieza en cero.

@@ -3,7 +3,7 @@ set -eu
 root=$PWD
 dir=$(mktemp -d)
 cd "$dir"
-mkdir media data
+mkdir -p media/Familia data
 python3 - <<'MIGRATION'
 import sqlite3
 with sqlite3.connect("data/library.db") as db:
@@ -12,7 +12,7 @@ with sqlite3.connect("data/library.db") as db:
 MIGRATION
 ln -s "$root/dist" .
 ln -s "$root/metadata.py" .
-ffmpeg -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 -f lavfi -i sine -t 3 -c:v libx264 -c:a aac media/Test.S01E02.mp4
+ffmpeg -loglevel error -f lavfi -i testsrc2=size=640x360:rate=24 -f lavfi -i sine -t 18 -c:v libx264 -preset ultrafast -c:a aac media/Test.S01E02.mp4
 echo WEBVTT >media/Test.S01E02.vtt
 export CINEORBE_PASSWORD=$(openssl rand -hex 16)
 unset TMDB_TOKEN CINEORBE_NETWORK ENCODER
@@ -20,11 +20,19 @@ unset TMDB_TOKEN CINEORBE_NETWORK ENCODER
 server=$!
 trap 'kill "$server" || true' EXIT
 base=http://127.0.0.1:8080
-get(){ curl -fsS -u "cineorbe:$CINEORBE_PASSWORD" "$@"; }
+auth(){ curl -sS -b cookies -c cookies -u "cineorbe:$CINEORBE_PASSWORD" "$@"; }
+get(){ auth -f "$@"; }
+post(){ get -H 'Content-Type: application/json' -d "$1" "$base/api/$2"; }
+status(){ auth -o /dev/null -w '%{http_code}' "$@"; }
 sleep 1
 kill -0 "$server"
 test "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/library")" = 401
 get "$base/" | grep -q Cineorbe
+test "$(status "$base/api/library")" = 401
+pass=$(openssl rand -hex 16)
+admin="{\"name\":\"Admin\",\"password\":\"$pass\"}"
+post "$admin" setup
+test "$(status -H 'Content-Type: application/json' -d "$admin" "$base/api/setup")" = 409
 for i in {1..20}; do
  get "$base/api/library" >list
  grep -q '"episode":2' list && break
@@ -42,12 +50,36 @@ get "$base/media/$id/subs" | grep WEBVTT
 get -H 'Content-Type: application/json' -d 1.5 "$base/api/progress/$id"
 get "$base/api/library" | grep -q '"time":1.5'
 get -H 'Content-Type: application/json' -d '{}' "$base/api/convert/$id/0"
-get "$base/hls/$id-0/index.m3u8" | grep ENDLIST
+get "$base/hls/$id-0/index.m3u8" > manifest
+grep -q PLAYLIST-TYPE:EVENT manifest
+if ! grep -q ENDLIST manifest; then echo "HLS disponible durante la conversión"; fi
 get "$base/hls/$id-0/index0.ts" >seg.ts
 ffprobe -v error -show_streams seg.ts | grep -q codec_name=h264
-test "$(get -H 'Content-Type: application/json' -d '"Ana"' "$base/api/profiles")" = 2
-get "$base/api/library?profile=2" | grep -q '"time":0.0'
-get -H 'Content-Type: application/json' -d 2 "$base/api/progress/$id?profile=2"
-get "$base/api/library?profile=2" | grep -q '"time":2.0'
-get "$base/api/library?profile=1" | grep -q '"time":1.5'
+for i in {1..120}; do
+ get "$base/hls/$id-0/index.m3u8" >manifest
+ grep -q ENDLIST manifest && break
+ sleep .5
+done
+grep -q ENDLIST manifest
+cp media/Test.S01E02.mp4 media/Familia/Infantil.mp4
+child="{\"name\":\"Ana\",\"id\":0,\"folder\":\"Familia\",\"password\":\"$pass\"}"
+test "$(post "$child" admin)" = 2
+cp cookies admin.cookies
+post '{}' logout
+test "$(status "$base/api/library")" = 401
+test "$(curl -sS -u "cineorbe:$CINEORBE_PASSWORD" -b admin.cookies -o /dev/null -w '%{http_code}' "$base/api/admin")" = 401
+post "{\"id\":2,\"password\":\"$pass\"}" login
+get "$base/api/library?profile=1" >list
+kid=$(python3 -c 'import json; i,=json.load(open("list"));assert i["folder"]=="Familia" and not i["time"];print(i["id"])')
+test "$(status "$base/api/admin")" = 403
+for path in "media/$id/video" "media/$id/subs" "assets-media/$id.jpg" "hls/$id-0/index.m3u8" "hls/$id-0/index0.ts"; do
+ test "$(status "$base/$path")" = 404
+done
+test "$(status -H 'Content-Type: application/json' -d 1 "$base/api/progress/$id")" = 404
+test "$(status -H 'Content-Type: application/json' -d '{}' "$base/api/convert/$id/0")" = 404
+test "$(status -H 'X-Cineorbe: upload' --data-binary @part "$base/api/upload/test.mp4")" = 403
+post 2 "progress/$kid"
+get "$base/api/library" | grep -q '"time":2.0'
+post "{\"id\":1,\"password\":\"$pass\"}" login
+get "$base/api/library" | grep -q '"time":1.5'
 echo OK

@@ -616,3 +616,130 @@ dialog::backdrop {
     padding: 0 4px;
   }
 }
+.welcome {
+  padding-top: 6vh;
+  margin-top: 0;
+  min-height: 100svh;
+}
+.signin,
+.panel {
+  background: var(--glass);
+  border: var(--border);
+  border-radius: 26px;
+  padding: clamp(20px, 4vw, 40px);
+  backdrop-filter: blur(30px);
+  width: min(100%, 460px);
+}
+.signin {
+  margin-top: 9vh;
+}
+.signin h2,
+.panel h2 {
+  font-size: clamp(24px, 4vw, 32px);
+  letter-spacing: -0.04em;
+  margin: 18px 0;
+}
+.signin p,
+.panel p {
+  font-size: 15px;
+  margin: 12px 0 20px;
+}
+.signin label,
+.panel label:not(.upload) {
+  display: grid;
+  gap: 7px;
+  margin: 16px 0;
+}
+.signin :is(input, select),
+.panel :is(input, select) {
+  width: 100%;
+  max-width: 100%;
+  border-radius: 14px;
+  background: #06060966;
+  min-height: 46px;
+  min-width: 0;
+}
+.signin button {
+  width: 100%;
+  margin-top: 12px;
+}
+.panel {
+  width: min(94vw, 610px);
+  max-width: none;
+  max-height: 90svh;
+  background: #221b238f;
+}
+.panel hr {
+  border: none;
+  border-top: var(--border);
+  margin: 24px 0;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.stats div {
+  display: grid;
+  gap: 6px;
+  border-radius: 16px;
+  padding: 12px 4px;
+  background: var(--glass);
+  text-align: center;
+  font-size: 13px;
+}
+.stats b {
+  font-size: 20px;
+}
+.upload {
+  background: var(--red);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 16px;
+  border-radius: 26px;
+  margin: 0 8px 8px 0;
+  position: relative;
+  overflow: hidden;
+  vertical-align: middle;
+}
+.upload input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.upload:focus-within {
+  outline: 2px solid white;
+}
+.profiles span {
+  max-width: 100px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+[role="alert"]:not(:empty),
+[role="status"]:not(:empty) {
+  color: #ffd2de;
+  padding: 10px 0;
+}
+@media (max-width: 760px) {
+  .profiles span {
+    max-width: 54px;
+  }
+  .profiles button {
+    gap: 4px;
+  }
+  .signin {
+    margin-top: 6vh;
+  }
+}
+@media (max-width: 420px) {
+  .profiles span {
+    display: none;
+  }
+  .profiles button {
+    min-width: 36px;
+  }
+}
