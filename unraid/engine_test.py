@@ -97,6 +97,8 @@ def test(root, browser):
                 raise
             finally:
                 docker("stop","-t","3",cid)
+                # --rm can release mounted volumes after docker stop returns.
+                wait_for(lambda: not docker("ps","-aq","--filter","id="+cid))
     finally:
         docker("volume","rm",config)
 
