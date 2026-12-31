@@ -2,8 +2,8 @@
 set -eu
 POOL=${POOL:-/mnt/cache}
 mountpoint -q "$POOL" || { echo "Pool no montado: $POOL" >&2; exit 1; }
-MOVIES=${MOVIES:-/mnt/user/media/Movies}
-TV=${TV:-/mnt/user/media/TV}
+MOVIES=${MOVIES:-/mnt/user/MultiMedia/Peliculas}
+TV=${TV:-/mnt/user/MultiMedia/Series}
 APPDATA=${APPDATA:-$POOL/appdata/cineorbe}
 if [ -f /mnt/user/appdata/cineorbe/config/library.db ] && [ ! -f "$APPDATA/config/library.db" ]; then
   echo "Comprueba la ubicación de la configuración anterior antes de cambiar de pool." >&2

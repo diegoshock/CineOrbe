@@ -32,8 +32,8 @@ Abre `http://IP-DEL-NAS:8097` en una red de confianza. Introduce la clave inicia
 | --- | --- | --- |
 | /config | /mnt/cache/appdata/cineorbe/config | Lectura y escritura para cuentas, SQLite y arte |
 | /cache | /mnt/cache/appdata/cineorbe/cache | Lectura y escritura para HLS |
-| /media/Peliculas | /mnt/user/media/Movies | Solo lectura |
-| /media/Series | /mnt/user/media/TV | Solo lectura |
+| /media/Peliculas | /mnt/user/MultiMedia/Peliculas | Solo lectura |
+| /media/Series | /mnt/user/MultiMedia/Series | Solo lectura |
 
 La imagen usa UID 99 y GID 100. Si los directorios ya existen, comprueba sus permisos antes de arrancar. Guarda /config en almacenamiento local persistente compatible con bloqueos de SQLite. No uses un recurso SMB para la base. Para medios en SMB o NFS, monta primero el recurso en el host. No se necesita modo privilegiado ni acceso al socket Docker.
 

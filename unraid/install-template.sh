@@ -15,8 +15,8 @@ ask_path() {
 }
 pool=$(ask_path "Pool de caché" "${POOL:-/mnt/cache}")
 mountpoint -q "$pool" || fail "El pool $pool no está montado. No se crearán carpetas."
-movies=$(ask_path "Películas" "${MOVIES:-/mnt/user/media/Movies}")
-tv=$(ask_path "Series" "${TV:-/mnt/user/media/TV}")
+movies=$(ask_path "Películas" "${MOVIES:-/mnt/user/MultiMedia/Peliculas}")
+tv=$(ask_path "Series" "${TV:-/mnt/user/MultiMedia/Series}")
 [[ ! "$movies" -ef "$tv" ]] || fail "Selecciona dos carpetas diferentes."
 base="$pool/appdata/cineorbe"
 old=/mnt/user/appdata/cineorbe/config/library.db
