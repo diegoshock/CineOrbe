@@ -866,3 +866,63 @@ dialog::backdrop {
     display: none;
   }
 }
+summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: 600;
+}
+details {
+  overflow-wrap: anywhere;
+  border-top: 1px solid #ffffff24;
+  margin: 12px 0;
+}
+.mount label {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.panel .mount input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: crimson;
+}
+.sheet input {
+  background: #ffffff20;
+  color: white;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid #ffffff42;
+  max-width: 100%;
+}
+.sheet form,
+.sheet .actions,
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.sheet button,
+.sheet select,
+.mount select {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.trailer {
+  color: white;
+  padding: 10px;
+  display: inline-block;
+}
+.mark,
+.seasonArt {
+  display: block;
+  max-width: 160px;
+  max-height: 180px;
+  margin: 14px 0;
+  border-radius: 12px;
+}
+.episode p {
+  font-size: 14px;
+  font-weight: 400;
+}

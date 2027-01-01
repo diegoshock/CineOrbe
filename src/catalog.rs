@@ -13,6 +13,10 @@ pub fn init() {
  CREATE TABLE IF NOT EXISTS catalog(id TEXT PRIMARY KEY,path TEXT NOT NULL,root TEXT NOT NULL,added INTEGER NOT NULL,
   metadata TEXT,poster INTEGER DEFAULT 0,subs INTEGER DEFAULT 0,stamp TEXT);
  CREATE TABLE IF NOT EXISTS favorites(profile INTEGER,id TEXT,PRIMARY KEY(profile,id));
+ CREATE TABLE IF NOT EXISTS locales(root TEXT PRIMARY KEY,locale TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS matches(id TEXT PRIMARY KEY,external TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS collections(profile INTEGER,id TEXT,name TEXT,PRIMARY KEY(profile,id,name));
+ CREATE INDEX IF NOT EXISTS trends ON playback(id,updated);
  CREATE TABLE IF NOT EXISTS scan_info(singleton INTEGER PRIMARY KEY,last_scan INTEGER,errors INTEGER);
  ").unwrap();
 }
@@ -20,10 +24,11 @@ fn default_kind(root: &str) -> &'static str {
     match root.to_lowercase().as_str() {
         "movies" | "peliculas" | "películas" => "movie",
         "series" | "shows" | "tv" => "series",
+        "musica" | "música" | "music" => "music",
         _ => "auto",
     }
 }
-fn inventory() -> rusqlite::Result<Vec<(String, PathBuf, String)>> {
+fn inventory() -> rusqlite::Result<Vec<(String, PathBuf, String, String, String, String)>> {
     let mut db = Connection::open("data/library.db")?;
     let files = files();
     let mut pending = vec![];
@@ -32,20 +37,56 @@ fn inventory() -> rusqlite::Result<Vec<(String, PathBuf, String)>> {
         .prepare("SELECT id,stamp FROM catalog WHERE metadata IS NOT NULL")?
         .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
         .collect::<rusqlite::Result<HashMap<_, _>>>()?;
+    let settings=db.prepare("SELECT root,kind,coalesce(locale,'es-ES') FROM libraries LEFT JOIN locales USING(root)")?.query_map([],|r|Ok((r.get::<_,String>(0)?,(r.get::<_,String>(1)?,r.get::<_,String>(2)?))))?.collect::<rusqlite::Result<HashMap<_,_>>>()?;
+    let overrides = db
+        .prepare("SELECT id,external FROM matches")?
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<HashMap<_, _>>>()?;
+    let online = env::var("TMDB_TOKEN").is_ok_and(|t| !t.is_empty());
     let mut batch = Vec::new();
     for (id, p) in files {
         let Some(path) = p.to_str() else { continue };
         let parent = p.parent().unwrap().strip_prefix("media").unwrap();
         let root = parent.iter().next().and_then(|s| s.to_str()).unwrap_or("");
-        let stamp = format!(
-            "{:?}",
-            p.with_extension("nfo")
-                .metadata()
-                .and_then(|m| m.modified())
-                .ok()
-        );
-        if refresh || known.get(&id) != Some(&stamp) {
-            pending.push((id.clone(), p.clone(), stamp));
+        let (kind, locale) = settings
+            .get(root)
+            .cloned()
+            .unwrap_or_else(|| (default_kind(root).into(), "es-ES".into()));
+        let external = overrides.get(&id).cloned().unwrap_or_default();
+        if kind != "disabled" {
+            let dir = p.parent().unwrap();
+            let stem = p.file_stem().unwrap().to_string_lossy();
+            let mut sidecars = vec![
+                p.with_extension("nfo"),
+                p.with_extension("jpg"),
+                dir.join(format!("{stem}-poster.jpg")),
+                dir.join(format!("{stem}-fanart.jpg")),
+            ];
+            for folder in dir
+                .ancestors()
+                .take(2)
+                .filter(|d| d != &std::path::Path::new("media"))
+            {
+                for name in [
+                    "movie.nfo",
+                    "tvshow.nfo",
+                    "poster.jpg",
+                    "fanart.jpg",
+                    "backdrop.jpg",
+                    "logo.png",
+                    "season.jpg",
+                ] {
+                    sidecars.push(folder.join(name));
+                }
+            }
+            let dates = sidecars
+                .iter()
+                .map(|p| p.symlink_metadata().and_then(|m| m.modified()).ok())
+                .collect::<Vec<_>>();
+            let stamp = format!("3-{kind}-{locale}-{external}-{online}-{dates:?}");
+            if refresh || known.get(&id) != Some(&stamp) {
+                pending.push((id.clone(), p.clone(), stamp, kind, locale, external));
+            }
         }
         batch.push((
             id,
@@ -91,24 +132,17 @@ pub async fn run() {
         let mut errors = 0;
         match tokio::task::spawn_blocking(inventory).await {
             Ok(Ok(pending)) => {
-                for (id, p, stamp) in pending {
-                    let root = p
-                        .strip_prefix("media")
-                        .ok()
-                        .and_then(|p| p.iter().next())
-                        .and_then(|r| r.to_str())
-                        .unwrap_or("");
-                    let kind: String = db()
-                        .ok()
-                        .and_then(|c| {
-                            c.query_row("SELECT kind FROM libraries WHERE root=?", [root], |r| {
-                                r.get(0)
-                            })
-                            .ok()
-                        })
-                        .unwrap_or_default();
+                for (id, p, stamp, kind, locale, external) in pending {
+                    // A queued job may have become private or disabled during a long scan.
+                    let active=db().and_then(|c|c.query_row("SELECT EXISTS(SELECT 1 FROM catalog JOIN libraries USING(root) WHERE id=? AND kind=?)",params![id,kind],|r|r.get::<_,bool>(0)).map_err(|_|FAIL));
+                    if !matches!(active, Ok(true)) {
+                        continue;
+                    }
                     let mut command = Command::new("python3");
-                    command.env("LIBRARY_KIND", kind);
+                    command
+                        .env("LIBRARY_KIND", kind)
+                        .env("LOCALE", locale)
+                        .env("MATCH_ID", external);
                     command
                         .arg("metadata.py")
                         .arg(&id)
@@ -159,26 +193,120 @@ pub async fn configure(
     Json(data): Json<Value>,
 ) -> Result<(), Error> {
     u.admin()?;
-    let root = data["root"].as_str().ok_or(BAD)?;
-    let label = data["label"].as_str().ok_or(BAD)?.trim();
-    let kind = data["kind"].as_str().ok_or(BAD)?;
-    if label.is_empty()
-        || label.chars().count() > 60
-        || !matches!(kind, "auto" | "movie" | "series" | "personal")
+    let roots: Vec<String> = if let Some(root) = data["root"].as_str() {
+        vec![root.into()]
+    } else {
+        serde_json::from_value(data["roots"].clone()).map_err(|_| BAD)?
+    };
+    let previous = data["previous"].as_str();
+    let label = data["label"].as_str().unwrap_or("").trim();
+    let kind = data["kind"].as_str().unwrap_or("");
+    let locale = data["locale"].as_str().unwrap_or("es-ES");
+    if roots.is_empty() && previous.is_none()
+        || !roots.is_empty()
+            && (label.is_empty()
+                || label.chars().count() > 60
+                || !matches!(
+                    kind,
+                    "auto" | "movie" | "series" | "personal" | "anime" | "documentary" | "music"
+                ))
+        || locale.len() != 5
+        || !locale.is_ascii()
+        || !locale[..2].bytes().all(|b| b.is_ascii_lowercase())
+        || &locale[2..3] != "-"
+        || !locale[3..].bytes().all(|b| b.is_ascii_uppercase())
     {
         return Err(BAD);
     }
-    if db()?
-        .execute(
-            "UPDATE libraries SET label=?,kind=? WHERE root=?",
-            params![label, kind, root],
+    let mut c = db()?;
+    let tx = c.transaction().map_err(|_| FAIL)?;
+    if let Some(old) = previous {
+        if tx
+            .execute(
+                "UPDATE libraries SET kind='disabled' WHERE label=? AND kind!='disabled'",
+                [old],
+            )
+            .map_err(|_| FAIL)?
+            == 0
+        {
+            return Err(BAD);
+        }
+    }
+    for root in roots {
+        if tx
+            .execute(
+                "UPDATE libraries SET label=?,kind=? WHERE root=?",
+                params![label, kind, root],
+            )
+            .map_err(|_| FAIL)?
+            == 0
+        {
+            return Err(BAD);
+        }
+        tx.execute(
+            "INSERT OR REPLACE INTO locales VALUES(?,?)",
+            params![root, locale],
         )
-        .map_err(|_| FAIL)?
-        == 0
-    {
+        .map_err(|_| FAIL)?;
+    }
+    if tx.query_row("SELECT count(*) FROM libraries LEFT JOIN locales USING(root) WHERE label=? AND kind!='disabled' AND (kind!=? OR coalesce(locale,'es-ES')!=?)",params![label,kind,locale],|r|r.get::<_,i64>(0)).map_err(|_|FAIL)?>0{return Err(BAD)}
+    tx.commit().map_err(|_| FAIL)?;
+    SCAN.notify_one();
+    Ok(())
+}
+pub async fn item(
+    Extension(u): Extension<User>,
+    Path(id): Path<String>,
+    Json(data): Json<Value>,
+) -> Result<(), Error> {
+    find(&u, &id)?;
+    let c = db()?;
+    if let Some(on) = data["watched"].as_bool() {
+        c.execute(
+            if on {
+                "INSERT OR REPLACE INTO playback VALUES(?,?,0,unixepoch())"
+            } else {
+                "DELETE FROM playback WHERE profile=? AND id=?"
+            },
+            params![u.id, id],
+        )
+        .map_err(|_| FAIL)?;
+    } else if let Some(name) = data["collection"].as_str() {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 60 {
+            return Err(BAD);
+        }
+        c.execute(
+            if data["remove"] == true {
+                "DELETE FROM collections WHERE profile=? AND id=? AND name=?"
+            } else {
+                "INSERT OR IGNORE INTO collections VALUES(?,?,?)"
+            },
+            params![u.id, id, name],
+        )
+        .map_err(|_| FAIL)?;
+    } else if let Some(external) = data["external"].as_str() {
+        u.admin()?;
+        let digits = external
+            .strip_prefix("tt")
+            .or_else(|| external.strip_prefix("tmdb:"))
+            .unwrap_or("");
+        if !external.is_empty()
+            && (digits.is_empty()
+                || digits.len() > 12
+                || !digits.bytes().all(|b| b.is_ascii_digit()))
+        {
+            return Err(BAD);
+        }
+        c.execute(
+            "INSERT OR REPLACE INTO matches VALUES(?,?)",
+            params![id, external],
+        )
+        .map_err(|_| FAIL)?;
+        SCAN.notify_one();
+    } else {
         return Err(BAD);
     }
-    SCAN.notify_one();
     Ok(())
 }
 pub async fn favorite(
@@ -205,7 +333,7 @@ pub fn refresh() {
 pub fn stats() -> Result<Json<Value>, Error> {
     let c = db()?;
     let (total, ready): (i64, i64) = c
-        .query_row("SELECT count(*),count(metadata) FROM catalog", [], |r| {
+        .query_row("SELECT count(*),count(metadata) FROM catalog JOIN libraries USING(root) WHERE kind!='disabled'" , [], |r| {
             Ok((r.get(0)?, r.get(1)?))
         })
         .map_err(|_| FAIL)?;
@@ -215,8 +343,8 @@ pub fn stats() -> Result<Json<Value>, Error> {
         })
         .unwrap_or_default();
     let mut libraries = vec![];
-    let mut stmt=c.prepare("SELECT root,label,kind,count(c.id) FROM libraries LEFT JOIN catalog c USING(root) GROUP BY root ORDER BY label").map_err(|_|FAIL)?;
-    let rows=stmt.query_map([],|r|Ok(json!({"root":r.get::<_,String>(0)?,"label":r.get::<_,String>(1)?,"kind":r.get::<_,String>(2)?,"count":r.get::<_,i64>(3)?}))).map_err(|_|FAIL)?;
+    let mut stmt=c.prepare("SELECT root,label,kind,count(c.id),coalesce(locale,'es-ES') FROM libraries LEFT JOIN locales USING(root) LEFT JOIN catalog c USING(root) GROUP BY root ORDER BY label").map_err(|_|FAIL)?;
+    let rows=stmt.query_map([],|r|Ok(json!({"root":r.get::<_,String>(0)?,"label":r.get::<_,String>(1)?,"kind":r.get::<_,String>(2)?,"locale":r.get::<_,String>(4)?,"count":r.get::<_,i64>(3)?}))).map_err(|_|FAIL)?;
     for row in rows {
         libraries.push(row.map_err(|_| FAIL)?)
     }
@@ -228,16 +356,19 @@ pub fn stats() -> Result<Json<Value>, Error> {
 }
 pub fn read(u: User) -> Result<Json<Vec<Value>>, Error> {
     let c = db()?;
-    let mut q=c.prepare("SELECT c.id,c.path,c.added,c.metadata,c.poster,c.subs,c.root,l.label,l.kind,coalesce(p.time,0.0),coalesce(p.updated,0),f.id IS NOT NULL
+    let mut q=c.prepare("SELECT c.id,c.path,c.added,c.metadata,c.poster,c.subs,c.root,l.label,l.kind,coalesce(p.time,0.0),coalesce(p.updated,0),f.id IS NOT NULL,
+ (SELECT json_group_array(name) FROM collections WHERE profile=?1 AND id=c.id),
+ (SELECT count(*) FROM playback WHERE id=c.id AND updated>=unixepoch()-604800),
+ (SELECT external FROM matches WHERE id=c.id)
  FROM catalog c JOIN libraries l USING(root)
  LEFT JOIN playback p ON p.id=c.id AND p.profile=?1
  LEFT JOIN favorites f ON f.id=c.id AND f.profile=?1
- WHERE ?2='' OR c.root=?2 ORDER BY c.added DESC,c.path").map_err(|_|FAIL)?;
+ WHERE l.kind!='disabled' AND (?2='' OR c.root=?2) ORDER BY c.added DESC,c.path").map_err(|_|FAIL)?;
     let rows=q.query_map(params![u.id,u.folder],|r|{
  let p=PathBuf::from(r.get::<_,String>(1)?);
  let meta=r.get::<_,Option<String>>(3)?.and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or_default();
  let title=meta["title"].as_str().map(String::from).unwrap_or_else(||p.file_stem().unwrap().to_string_lossy().replace(['.','_']," "));
- Ok(json!({"id":r.get::<_,String>(0)?,"added":r.get::<_,i64>(2)?,"meta":meta,"poster":r.get::<_,bool>(4)?,"subs":r.get::<_,bool>(5)?,"root":r.get::<_,String>(6)?,"library":r.get::<_,String>(7)?,"kind":r.get::<_,String>(8)?,"time":r.get::<_,f64>(9)?,"updated":r.get::<_,i64>(10)?,"favorite":r.get::<_,bool>(11)?,"title":title,"folder":p.parent().unwrap().strip_prefix("media").unwrap().to_string_lossy()}))
+ Ok(json!({"id":r.get::<_,String>(0)?,"added":r.get::<_,i64>(2)?,"meta":meta,"poster":r.get::<_,bool>(4)?,"subs":r.get::<_,bool>(5)?,"root":r.get::<_,String>(6)?,"library":r.get::<_,String>(7)?,"kind":r.get::<_,String>(8)?,"time":r.get::<_,f64>(9)?,"updated":r.get::<_,i64>(10)?,"favorite":r.get::<_,bool>(11)?,"lists":serde_json::from_str::<Value>(&r.get::<_,String>(12)?).unwrap_or_default(),"trend":r.get::<_,i64>(13)?,"external":r.get::<_,Option<String>>(14)?,"filename":p.file_name().unwrap().to_string_lossy(),"title":title,"folder":p.parent().unwrap().strip_prefix("media").unwrap().to_string_lossy()}))
  }).map_err(|_|FAIL)?;
     Ok(Json(rows.collect::<Result<Vec<_>, _>>().map_err(|_| FAIL)?))
 }

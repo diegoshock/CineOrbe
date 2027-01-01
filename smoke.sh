@@ -87,4 +87,31 @@ post 2 "progress/$kid"
 get "$base/api/library" | grep -q '"time":2.0'
 post "{\"id\":1,\"password\":\"$pass\"}" login
 get "$base/api/library" | grep -q '"time":1.5'
+# Logical groups must leave physical access boundaries intact.
+post '{"roots":["Familia",""],"kind":"auto","label":"Unidas","locale":"es-CL"}' libraries
+post '{"collection":"Fin de semana"}' "items/$kid"
+post '{"watched":true}' "items/$kid"
+post '{"external":"tmdb:123"}' "items/$kid"
+get "$base/api/library" >list
+python3 - <<'CHECK'
+import json
+items=json.load(open("list"))
+assert len(items)==2 and all(i["library"]=="Unidas" for i in items)
+film=next(i for i in items if i["folder"])
+assert film["lists"]==["Fin de semana"] and film["updated"] and not film["time"]
+assert film["external"]=="tmdb:123"
+CHECK
+post "{\"id\":2,\"password\":\"$pass\"}" login
+get "$base/api/library" >list
+python3 -c 'import json; i,=json.load(open("list"));assert i["folder"]=="Familia" and i["time"]==2 and not i["lists"]'
+test "$(status -H 'Content-Type: application/json' -d '{"external":"tt1234567"}' "$base/api/items/$kid")" = 403
+post "{\"id\":1,\"password\":\"$pass\"}" login
+post '{"watched":false}' "items/$kid"
+post '{"previous":"Unidas","roots":[]}' libraries
+test "$(get "$base/api/library")" = '[]'
+test "$(status "$base/media/$kid/video")" = 404
+test -s media/Familia/Infantil.mp4
+post '{"roots":["Familia"],"label":"Cine","kind":"movie"}' libraries
+get "$base/api/library" >list
+python3 -c 'import json; i,=json.load(open("list"));assert not i["updated"] and i["lists"]==["Fin de semana"]'
 echo OK

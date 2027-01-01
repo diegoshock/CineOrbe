@@ -14,6 +14,10 @@ import { createRoot } from "react-dom/client";
 import Hls from "hls.js";
 type Item = {
   id: string;
+  filename: string;
+  lists: string[];
+  trend: number;
+  external?: string;
   root: string;
   library: string;
   kind: string;
@@ -26,6 +30,21 @@ type Item = {
   poster: boolean;
   subs: boolean;
   meta?: {
+    sample?: string;
+    size: number;
+    music: boolean;
+    artist?: string;
+    album?: string;
+    saga?: string;
+    identity?: string;
+    logo: boolean;
+    seasonCover: boolean;
+    showPlot?: string;
+    directors?: string[];
+    cast?: string[];
+    studios?: string[];
+    trailer?: string;
+    matched?: boolean;
     seconds: number;
     genres?: string[];
     year?: string;
@@ -163,8 +182,17 @@ function Player({
           video.current!.currentTime = resume.current;
         }}
         onPause={save}
-        onEnded={save}
-        onError={() => setStatus("Prueba la conversión HLS")}
+        onEnded={() => {
+          save();
+          if (next) playNext();
+        }}
+        onError={() =>
+          setStatus(
+            i.meta?.music
+              ? "Formato de audio no compatible"
+              : "Prueba la conversión HLS",
+          )
+        }
       >
         {i.subs && (
           <track
@@ -187,44 +215,49 @@ function Player({
         </button>
       )}
       <p>{i.meta?.overview}</p>
-      <select
-        aria-label="Calidad HLS"
-        value={height}
-        onChange={(e) => quality(+e.target.value)}
-      >
-        <option value={0}>Original</option>
-        {[1080, 720, 480].map((n) => (
-          <option key={n} value={n}>
-            {n}p
-          </option>
-        ))}
-      </select>
-      {Boolean(i.meta?.audio.length) && (
-        <select
-          aria-label="Audio para HLS"
-          onChange={(e) => setAudio(+e.target.value)}
-        >
-          {i.meta!.audio.map((a, n) => (
-            <option key={n} value={n}>
-              Audio {n + 1} · {a}
-            </option>
-          ))}
-        </select>
-      )}
-      <button disabled={status.startsWith("Preparando")} onClick={convert}>
-        Convertir a HLS
-      </button>{" "}
-      {url.endsWith("m3u8") && (
-        <button
-          onClick={() => {
-            save();
-            setUrl("/media/" + i.id + "/video");
-            setStatus("");
-          }}
-        >
-          Volver al original
-        </button>
-      )}
+      {!i.meta?.music && (
+        <>
+          {" "}
+          <select
+            aria-label="Calidad HLS"
+            value={height}
+            onChange={(e) => quality(+e.target.value)}
+          >
+            <option value={0}>Original</option>
+            {[1080, 720, 480].map((n) => (
+              <option key={n} value={n}>
+                {n}p
+              </option>
+            ))}
+          </select>
+          {Boolean(i.meta?.audio.length) && (
+            <select
+              aria-label="Audio para HLS"
+              onChange={(e) => setAudio(+e.target.value)}
+            >
+              {i.meta!.audio.map((a, n) => (
+                <option key={n} value={n}>
+                  Audio {n + 1} · {a}
+                </option>
+              ))}
+            </select>
+          )}
+          <button disabled={status.startsWith("Preparando")} onClick={convert}>
+            Convertir a HLS
+          </button>{" "}
+          {url.endsWith("m3u8") && (
+            <button
+              onClick={() => {
+                save();
+                setUrl("/media/" + i.id + "/video");
+                setStatus("");
+              }}
+            >
+              Volver al original
+            </button>
+          )}
+        </>
+      )}{" "}
       <span role="status">{status}</span>
     </section>
   );
@@ -249,13 +282,15 @@ function App() {
 function details(i: Item) {
   const mins = Math.ceil((i.meta?.seconds || 0) / 60);
   return [
-    series(i)
-      ? i.meta?.episode != null
-        ? "T" + i.meta.season + " · E" + i.meta.episode
-        : "Serie"
-      : i.kind === "personal"
-        ? "Vídeo"
-        : "Película",
+    i.meta?.music
+      ? i.meta.artist || "Música"
+      : series(i)
+        ? i.meta?.episode != null
+          ? "T" + i.meta.season + " · E" + i.meta.episode
+          : "Serie"
+        : i.kind === "personal"
+          ? "Vídeo"
+          : "Película",
     mins
       ? (mins >= 60 ? Math.floor(mins / 60) + " h " : "") +
         (mins % 60 ? (mins % 60) + " min" : "")
@@ -356,10 +391,13 @@ function pulse(e: MouseEvent) {
 }
 document.addEventListener("click", pulse, true);
 function series(i: Item) {
-  return i.kind === "series" || (i.kind === "auto" && !!i.meta?.series);
+  return !i.meta?.music && (i.kind === "series" || !!i.meta?.series);
 }
 function showKey(i: Item) {
-  return JSON.stringify([i.root, i.meta?.series || i.folder || i.title]);
+  return JSON.stringify([
+    i.library,
+    i.meta?.identity || i.meta?.series || i.folder || i.title,
+  ]);
 }
 function episodes(i: Item, items: Item[]) {
   return series(i)
@@ -373,11 +411,24 @@ function episodes(i: Item, items: Item[]) {
         )
     : [];
 }
+function versionKey(i: Item) {
+  if (series(i)) return showKey(i);
+  if (!i.meta || i.meta.music || i.kind === "personal") return i.id;
+  return JSON.stringify([
+    i.library,
+    i.meta.identity || [i.title.toLowerCase(), i.meta.year],
+  ]);
+}
+function collections(i: Item) {
+  return [
+    ...i.lists.map((l) => "Lista · " + l),
+    ...(i.meta?.saga ? ["Saga · " + i.meta.saga] : []),
+  ];
+}
 function collapse(list: Item[]) {
   const seen = new Set<string>();
   return list.filter((i) => {
-    if (!series(i)) return true;
-    const key = showKey(i);
+    const key = versionKey(i);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -458,12 +509,18 @@ function Shelf({
   );
 }
 function TitleSheet({
+  admin,
+  update,
+  pick,
   item,
   items,
   play,
   close,
   favorite,
 }: {
+  admin: boolean;
+  update: () => Promise<void>;
+  pick: (id: string) => void;
   item: Item;
   items: Item[];
   play: (i: Item) => void;
@@ -472,12 +529,55 @@ function TitleSheet({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const list = episodes(item, items);
+  const versions = list.length
+    ? []
+    : items.filter((i) => versionKey(i) === versionKey(item));
+  const [message, setMessage] = useState("");
+  async function edit(i: Item, data: object) {
+    const r = await fetch("/api/items/" + i.id, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    }).catch(() => null);
+    setMessage(
+      !r?.ok
+        ? "No se pudo guardar. Revisa los datos."
+        : "external" in data
+          ? "Corrección guardada. El análisis actualizará la ficha."
+          : "Guardado",
+    );
+    if (r?.ok) await update();
+  }
+  function watched(i: Item) {
+    const seen = i.updated > 0 && !i.time;
+    return (
+      <button onClick={() => edit(i, { watched: !seen })}>
+        {seen ? "Marcar como no visto" : "Marcar como visto"}
+      </button>
+    );
+  }
   const [season, change] = useState(item.meta?.season ?? 1);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
   const chosen = list.filter((i) => (i.meta?.season ?? 1) === season);
   const target = chosen.find((i) => i.id === item.id) || chosen[0] || item;
+  const nums = new Set(chosen.map((i) => i.meta?.episode || 0));
+  const gaps = season
+    ? Array.from(
+        { length: Math.min(2000, Math.max(0, ...nums)) },
+        (_, n) => n + 1,
+      ).filter((n) => !nums.has(n))
+    : [];
+  const m = item.meta;
+  const cover = chosen.find((i) => i.meta?.seasonCover);
+  const copies = items.filter(
+    (i) =>
+      i.id !== item.id &&
+      m?.sample &&
+      i.meta?.sample === m.sample &&
+      i.meta?.size === m.size,
+  );
   return (
     <dialog ref={dialog} className="sheet" onClose={close}>
       <button className="close" aria-label="Cerrar ficha" onClick={close}>
@@ -495,7 +595,37 @@ function TitleSheet({
           .filter(Boolean)
           .join(" · ")}
       </p>
-      <p>{item.meta?.overview}</p>
+      {m?.logo && (
+        <img
+          className="mark"
+          alt=""
+          src={"/assets-media/" + item.id + ".logo.png"}
+        />
+      )}
+      <p>{m?.showPlot || m?.overview}</p>
+      {versions.length > 1 && (
+        <select
+          aria-label="Versión"
+          value={item.id}
+          onChange={(e) => pick(e.target.value)}
+        >
+          {versions.map((i) => (
+            <option key={i.id} value={i.id}>
+              {i.meta?.height}p · {i.folder}/{i.filename}
+            </option>
+          ))}
+        </select>
+      )}
+      {copies.length > 0 && (
+        <details>
+          <summary>Posibles duplicados · {copies.length}</summary>
+          {copies.map((i) => (
+            <p key={i.id}>
+              {i.folder}/{i.filename}
+            </p>
+          ))}
+        </details>
+      )}
       <div className="actions">
         <button className="primary" onClick={() => play(target)}>
           <Play size={18} />
@@ -509,6 +639,97 @@ function TitleSheet({
           <Heart fill={item.favorite ? "crimson" : "none"} />
         </button>
       </div>
+      {!list.length && watched(item)}
+      {m?.trailer && (
+        <a
+          className="trailer"
+          target="_blank"
+          rel="noreferrer"
+          href={"https://www.youtube.com/watch?v=" + m.trailer}
+        >
+          Ver tráiler ↗
+        </a>
+      )}
+      <details>
+        <summary>Mi lista y colecciones</summary>
+        {item.lists.map((l) => (
+          <button
+            key={l}
+            onClick={() => edit(item, { collection: l, remove: true })}
+          >
+            {l} ×
+          </button>
+        ))}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            edit(item, {
+              collection: new FormData(e.currentTarget).get("collection"),
+            });
+          }}
+        >
+          <input
+            aria-label="Colección"
+            name="collection"
+            required
+            maxLength={60}
+            defaultValue="Mi lista"
+            list="saved"
+          />
+          <datalist id="saved">
+            {[...new Set(items.flatMap((i) => i.lists))].map((l) => (
+              <option key={l}>{l}</option>
+            ))}
+          </datalist>
+          <button>Añadir</button>
+        </form>
+      </details>
+      <details>
+        <summary>Créditos y archivo</summary>
+        {[
+          ["Reparto", m?.cast?.join(", ")],
+          ["Dirección o creación", m?.directors?.join(", ")],
+          ["Producción", m?.studios?.join(", ")],
+          ["Saga", m?.saga],
+          ["Álbum", m?.album],
+          ["Archivo", item.folder + "/" + item.filename],
+          ["ID", m?.identity],
+        ].map(
+          ([label, value]) =>
+            value && (
+              <p key={label}>
+                {label} · {value}
+              </p>
+            ),
+        )}
+        {admin && !m?.music && item.kind !== "personal" && (
+          <form
+            key={item.id}
+            onSubmit={(e) => {
+              e.preventDefault();
+              edit(item, {
+                external: new FormData(e.currentTarget).get("external"),
+              });
+            }}
+          >
+            <p>
+              Identificador de{" "}
+              {list.length ? "la serie para este episodio" : "la película"}.
+              Requiere TMDB_TOKEN. Déjalo vacío para volver a automático.
+            </p>
+            <input
+              name="external"
+              aria-label="Identificador"
+              defaultValue={item.external || ""}
+              pattern="(tmdb:|tt)[0-9]{1,12}"
+              placeholder="tmdb:123 o tt1234567"
+            />
+            <button>Corregir</button>
+          </form>
+        )}
+        {m?.matched === false && <p>No se obtuvo una coincidencia en TMDB.</p>}
+      </details>
+      <small role="status">{message}</small>
       {list.length > 0 && (
         <>
           <select
@@ -518,21 +739,33 @@ function TitleSheet({
           >
             {[...new Set(list.map((i) => i.meta?.season ?? 1))].map((s) => (
               <option value={s} key={s}>
-                Temporada {s}
+                {s ? "Temporada " + s : "Especiales"}
               </option>
             ))}
           </select>
+          {cover && (
+            <img
+              className="seasonArt"
+              alt=""
+              src={"/assets-media/" + cover.id + ".season.jpg"}
+            />
+          )}
+          {!!gaps.length && <p>Faltan episodios · {gaps.join(", ")}</p>}
           {chosen.map((i) => (
-            <button className="episode" key={i.id} onClick={() => play(i)}>
-              <Play size={16} />
-              <div>
-                {i.title}
-                <footer>
-                  {details(i)}{" "}
-                  {i.time > 0 ? " · En curso" : i.updated ? " · Visto" : ""}
-                </footer>
-              </div>
-            </button>
+            <div key={i.id}>
+              <button className="episode" key={i.id} onClick={() => play(i)}>
+                <Play size={16} />
+                <div>
+                  {i.title}
+                  <p>{i.meta?.overview}</p>
+                  <footer>
+                    {details(i)}{" "}
+                    {i.time > 0 ? " · En curso" : i.updated ? " · Visto" : ""}
+                  </footer>
+                </div>
+              </button>
+              {watched(i)}
+            </div>
           ))}
         </>
       )}
@@ -581,28 +814,34 @@ function Library({
     return () => clearInterval(t);
   }, []);
   const [root, setRoot] = useState(""),
+    [collection, setCollection] = useState(""),
     [genre, setGenre] = useState(""),
     [picked, inspect] = useState("");
   const all = items || [];
   const selected = all.find((i) => i.id === picked);
-  const roots = Array.from(new Map(all.map((i) => [i.root, i.library])));
+  const roots = Array.from(new Map(all.map((i) => [i.library, i.library])));
   const genres = [...new Set(all.flatMap((i) => i.meta?.genres || []))].sort();
   const filtered = all
     .filter(
       (i) =>
         [
           true,
-          !series(i) && i.kind !== "personal",
+          !series(i) && !i.meta?.music && i.kind !== "personal",
           series(i),
           i.time > 0,
           i.updated > 0,
           i.favorite,
         ][tab] &&
-        (!root || root === "/" + i.root) &&
+        (!root || root === "/" + i.library) &&
+        (!collection || collections(i).includes(collection)) &&
         (!genre || i.meta?.genres?.includes(genre)) &&
         [
           i.title,
           i.folder,
+          i.meta?.artist,
+          i.meta?.album,
+          ...(i.meta?.cast || []),
+          ...(i.meta?.directors || []),
           i.meta?.series,
           i.library,
           i.meta?.year,
@@ -646,7 +885,12 @@ function Library({
   const [searching, search] = useState(false);
   const [busy, spin] = useState(false);
   const populated = !!items?.length && !current;
-  const featured = tab === 0 && !query && !root && !genre && !!filtered.length;
+  const history = all
+    .filter((i) => i.updated)
+    .sort((a, b) => b.updated - a.updated);
+  const seed = history.find((i) => i.meta?.genres?.length);
+  const featured =
+    !collection && tab === 0 && !query && !root && !genre && !!filtered.length;
   return (
     <main>
       <header>
@@ -784,7 +1028,24 @@ function Library({
                     <option key={g}>{g}</option>
                   ))}
                 </select>
+                <select
+                  aria-label="Colecciones"
+                  value={collection}
+                  onChange={(e) => setCollection(e.target.value)}
+                >
+                  <option value="">Todas las colecciones</option>
+                  {[...new Set(all.flatMap(collections))].sort().map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
               </div>
+              {tab === 4 && (
+                <p>
+                  {history.filter((i) => !i.time).length} completados ·{" "}
+                  {history.filter((i) => i.time).length} en curso ·{" "}
+                  {all.filter((i) => i.favorite).length} favoritos
+                </p>
+              )}
               {!filtered.length && <p>Sin resultados</p>}
               {featured ? (
                 <>
@@ -801,13 +1062,63 @@ function Library({
                     entries={showcase}
                     select={(i) => inspect(i.id)}
                   />
+                  {seed && (
+                    <Shelf
+                      rail
+                      group
+                      label={
+                        "Porque viste " + (seed.meta?.series || seed.title)
+                      }
+                      entries={collapse(
+                        filtered.filter(
+                          (i) =>
+                            !i.updated &&
+                            versionKey(i) !== versionKey(seed) &&
+                            i.meta?.genres?.some((g) =>
+                              seed.meta?.genres?.includes(g),
+                            ),
+                        ),
+                      ).slice(0, 16)}
+                      select={(i) => inspect(i.id)}
+                    />
+                  )}
+                  <Shelf
+                    rail
+                    group
+                    label="Tendencias · últimos 7 días"
+                    entries={collapse(
+                      filtered
+                        .filter((i) => i.trend)
+                        .sort((a, b) => b.trend - a.trend),
+                    ).slice(0, 16)}
+                    select={(i) => inspect(i.id)}
+                  />
+                  <Shelf
+                    rail
+                    group
+                    label="Estrenos recientes"
+                    entries={collapse(
+                      filtered
+                        .filter(
+                          (i) =>
+                            Number(i.meta?.year) >=
+                            new Date().getFullYear() - 1,
+                        )
+                        .sort(
+                          (a, b) => Number(b.meta?.year) - Number(a.meta?.year),
+                        ),
+                    ).slice(0, 16)}
+                    select={(i) => inspect(i.id)}
+                  />
                   {roots.map(([r, label]) => (
                     <Shelf
                       rail
                       group
                       key={r}
                       label={label}
-                      entries={collapse(filtered.filter((i) => i.root === r))}
+                      entries={collapse(
+                        filtered.filter((i) => i.library === r),
+                      )}
                       select={(i) => inspect(i.id)}
                     />
                   ))}
@@ -816,13 +1127,16 @@ function Library({
                 <Shelf
                   label={query ? "Resultados" : tabs[tab]}
                   group={tab === 2}
-                  entries={tab === 2 ? collapse(filtered) : filtered}
+                  entries={tab <= 2 ? collapse(filtered) : filtered}
                   select={tab === 3 ? play : (i) => inspect(i.id)}
                 />
               )}
             </div>
             {selected && (
               <TitleSheet
+                admin={profile === 1}
+                update={refresh}
+                pick={inspect}
                 item={selected}
                 items={items}
                 play={play}

@@ -8,7 +8,7 @@ import tempfile
 import time
 from playwright.sync_api import sync_playwright
 
-IMAGE = "cineorbe:engine-0.2"
+IMAGE = "cineorbe:engine-0.3"
 
 
 def docker(*args):

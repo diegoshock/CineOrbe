@@ -1,0 +1,124 @@
+"""Exercise the scanner without sending user titles or credentials off-host."""
+
+import io
+import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import tempfile
+from unittest.mock import patch
+
+script = Path(__file__).resolve().with_name("metadata.py")
+
+
+def response(request, timeout):
+    if isinstance(request, str):
+        assert request.startswith("https://image.tmdb.org/t/p/")
+        return io.BytesIO(b"fixture")
+    url = request.full_url
+    assert "language=es-CL" in url
+    if "/find/tt1234567?" in url:
+        data = {"tv_results": [{"id": 321}]}
+    elif "/tv/321/season/0?" in url:
+        data = {
+            "poster_path": "/season.jpg",
+            "episodes": [
+                {"episode_number": 2, "name": "Especial", "overview": "Prólogo"}
+            ],
+        }
+    else:
+        assert "/tv/321?" in url
+        data = {
+            "name": "Serie",
+            "overview": "Resumen",
+            "genres": [{"name": "Acción"}],
+            "credits": {"cast": [{"name": "Ejemplo"}]},
+            "images": {"logos": [{"file_path": "/logo.png"}]},
+            "videos": {
+                "results": [
+                    {"site": "YouTube", "type": "Trailer", "key": "abcdefghijk"}
+                ]
+            },
+            "poster_path": "/poster.jpg",
+            "backdrop_path": "/backdrop.jpg",
+        }
+    return io.BytesIO(json.dumps(data).encode())
+
+
+def scan(file, kind, external=""):
+    with patch.dict(
+        os.environ,
+        LIBRARY_KIND=kind,
+        LOCALE="es-CL",
+        TMDB_TOKEN="test",
+        MATCH_ID=external,
+    ), patch.object(sys, "argv", ["metadata.py", "demo", str(file)]):
+        runpy.run_path(str(script))
+    return json.loads(Path("data/assets/demo.json").read_text())
+
+
+with tempfile.TemporaryDirectory() as temp, patch(
+    "urllib.request.urlopen", side_effect=response
+) as network:
+    old = Path.cwd()
+    try:
+        os.chdir(temp)
+        Path("data/assets").mkdir(parents=True)
+        clip = Path("Historia.S00E02.webm")
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=160x90",
+                "-t",
+                "1",
+                str(clip),
+            ],
+            check=True,
+        )
+        item = scan(clip, "anime", "tt1234567")
+        assert (
+            item["season"] == 0 and item["episode"] == 2 and item["title"] == "Especial"
+        )
+        assert item["identity"] == "tmdb:321" and item["overview"] == "Prólogo"
+        assert item["cast"] == ["Ejemplo"] and item["trailer"] == "abcdefghijk"
+        assert item["logo"] and item["seasonCover"] and item["backdrop"]
+        network.reset_mock()
+        clip.with_suffix(".nfo").write_text(
+            "<movie><title>Local</title><director>A</director><studio>B</studio><set><name>Ejemplo</name></set></movie>"
+        )
+        item = scan(clip, "personal")
+        assert (
+            item["title"] == "Local"
+            and item["directors"] == ["A"]
+            and item["saga"] == "Ejemplo"
+            and not item["logo"]
+        )
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "anullsrc",
+                "-t",
+                "1",
+                "-metadata",
+                "artist=Prueba",
+                "test.flac",
+            ],
+            check=True,
+        )
+        item = scan("test.flac", "music")
+        assert item["music"] and item["artist"] == "Prueba"
+        network.assert_not_called()
+    finally:
+        os.chdir(old)

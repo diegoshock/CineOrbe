@@ -36,7 +36,18 @@ fn video_path(p: &std::path::Path) -> bool {
             .unwrap_or("")
             .to_lowercase()
             .as_str(),
-        "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v"
+        "mp4"
+            | "mkv"
+            | "webm"
+            | "mov"
+            | "avi"
+            | "m4v"
+            | "mp3"
+            | "flac"
+            | "m4a"
+            | "ogg"
+            | "opus"
+            | "wav"
     )
 }
 fn files() -> Vec<(String, PathBuf)> {
@@ -62,7 +73,11 @@ fn files() -> Vec<(String, PathBuf)> {
 }
 fn find(u: &User, id: &str) -> Result<PathBuf, Error> {
     let path: String = db()?
-        .query_row("SELECT path FROM catalog WHERE id=?", [id], |r| r.get(0))
+        .query_row(
+            "SELECT path FROM catalog JOIN libraries USING(root) WHERE id=? AND kind != 'disabled'",
+            [id],
+            |r| r.get(0),
+        )
         .optional()
         .map_err(|_| FAIL)?
         .ok_or(StatusCode::NOT_FOUND)?;
@@ -232,7 +247,7 @@ async fn asset(
     req: Request,
 ) -> Result<Response, Error> {
     let (id, suffix) = file.split_once('.').ok_or(BAD)?;
-    if !matches!(suffix, "jpg" | "wide.jpg") {
+    if !matches!(suffix, "jpg" | "wide.jpg" | "season.jpg" | "logo.png") {
         return Err(BAD);
     }
     find(&u, id)?;
@@ -399,6 +414,7 @@ COMMIT;",
     tokio::spawn(catalog::run());
     let mut app = Router::new()
         .route("/api/libraries", post(catalog::configure))
+        .route("/api/items/{id}", post(catalog::item))
         .route("/api/favorites/{id}", post(catalog::favorite))
         .route("/api/admin", get(accounts::stats).post(accounts::manage))
         .route("/api/upload/{name}", post(upload))

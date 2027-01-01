@@ -13,7 +13,13 @@ type Session = {
   profiles: Account[];
 };
 type Stats = {
-  libraries: { root: string; label: string; kind: string; count: number }[];
+  libraries: {
+    root: string;
+    label: string;
+    kind: string;
+    locale: string;
+    count: number;
+  }[];
   uploads: boolean;
   scanning: boolean;
   last: number;
@@ -167,7 +173,7 @@ function Admin({
       {stats && (
         <div className="stats">
           <div>
-            <b>{stats.total}</b>Vídeos
+            <b>{stats.total}</b>Archivos
           </div>
           <div>
             <b>{stats.ready}</b>Analizados
@@ -197,47 +203,121 @@ function Admin({
         Monta cada colección en una subcarpeta de /media. Los cambios de nombre
         afectan solo al catálogo.
       </p>
-      {stats?.libraries.map((lib) => (
-        <form
-          className="mount"
-          key={lib.root + lib.label + lib.kind}
-          onSubmit={async (e) => {
-            e.preventDefault();
+      <p>
+        Cada ruta pertenece a una biblioteca. Seleccionarla la mueve aquí.
+        Quitar una biblioteca conserva sus archivos y permisos.
+      </p>
+      {stats &&
+        [
+          ...new Set(
+            stats.libraries
+              .filter((l) => l.kind !== "disabled")
+              .map((l) => l.label),
+          ),
+          "",
+        ].map((previous) => {
+          const group = stats.libraries.filter(
+            (l) => l.kind !== "disabled" && l.label === previous,
+          );
+          const lib = group[0];
+          async function submit(data: object) {
             try {
-              await request("libraries", {
-                root: lib.root,
-                ...Object.fromEntries(new FormData(e.currentTarget)),
-              });
+              await request("libraries", data);
               await refresh();
-              R(["Biblioteca guardada."]);
+              R([previous ? "Biblioteca actualizada." : "Biblioteca creada."]);
             } catch (err) {
               R([String(err)]);
             }
-          }}
-        >
-          <b>
-            /media/{lib.root} · {lib.count}
-          </b>
-          <input
-            aria-label={"Nombre de " + lib.root}
-            name="label"
-            defaultValue={lib.label}
-            required
-            maxLength={60}
-          />
-          <select
-            aria-label={"Tipo de " + lib.root}
-            name="kind"
-            defaultValue={lib.kind}
-          >
-            <option value="auto">Automática</option>
-            <option value="movie">Películas</option>
-            <option value="series">Series</option>
-            <option value="personal">Personal</option>
-          </select>
-          <button>Guardar</button>
-        </form>
-      ))}
+          }
+          return (
+            <details key={previous + JSON.stringify(group.map((l) => l.root))}>
+              <summary>{previous || "+ Crear biblioteca"}</summary>
+              <form
+                className="mount"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const f = new FormData(e.currentTarget);
+                  const roots = f.getAll("paths");
+                  if (!roots.length) {
+                    R(["Selecciona al menos una carpeta."]);
+                    return;
+                  }
+                  await submit({
+                    ...Object.fromEntries(f),
+                    previous: previous || undefined,
+                    roots,
+                  });
+                }}
+              >
+                <input
+                  name="label"
+                  aria-label="Nombre de biblioteca"
+                  defaultValue={previous}
+                  maxLength={60}
+                  required
+                  placeholder="Nombre de biblioteca"
+                />
+                <select
+                  name="kind"
+                  aria-label="Contenido"
+                  defaultValue={lib?.kind}
+                >
+                  {Object.entries({
+                    auto: "Automática",
+                    movie: "Películas",
+                    series: "Series",
+                    anime: "Anime",
+                    documentary: "Documentales",
+                    music: "Música",
+                    personal: "Personal",
+                  }).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  aria-label="Idioma y región"
+                  name="locale"
+                  pattern="[a-z]{2}-[A-Z]{2}"
+                  required
+                  title="Idioma y región, por ejemplo es-CL"
+                  defaultValue={lib?.locale || "es-ES"}
+                />
+                {stats.libraries.map((l) => (
+                  <label key={l.root}>
+                    <input
+                      type="checkbox"
+                      name="paths"
+                      value={l.root}
+                      defaultChecked={group.includes(l)}
+                    />{" "}
+                    /media/{l.root} · {l.count} ·{" "}
+                    {l.kind === "disabled" ? "Disponible" : l.label}
+                  </label>
+                ))}
+                <button>Guardar</button>
+                {previous && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        confirm(
+                          "¿Quitar " +
+                            previous +
+                            " del catálogo? Se conservarán los archivos.",
+                        )
+                      )
+                        submit({ previous, roots: [] });
+                    }}
+                  >
+                    Quitar
+                  </button>
+                )}
+              </form>
+            </details>
+          );
+        })}
       {stats?.uploads && (
         <label className="upload">
           <Upload size={18} />
