@@ -9,7 +9,7 @@ import tempfile
 import time
 from playwright.sync_api import sync_playwright
 
-IMAGE = os.getenv("TEST_IMAGE", "cineorbe:engine-0.3")
+IMAGE = os.getenv("TEST_IMAGE", "cineorbe:engine-0.4")
 FIRST_IMAGE = os.getenv("UPGRADE_FROM", IMAGE)
 
 
@@ -34,6 +34,7 @@ def fixtures(root):
     clip = films / "Cumbre.webm"
     subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","testsrc2=size=320x180:rate=15",
                     "-t","8","-c:v","libvpx","-deadline","realtime",str(clip)],check=True)
+    clip.with_suffix(".es.srt").write_text("1\n00:00:01,000 --> 00:00:04,000\nCumbre\n")
     clip.with_suffix(".nfo").write_text("<movie><title>Cumbre</title><year>2025</year><genre>Aventura</genre><plot>Una expedición por los Andes en busca de un paso perdido entre glaciares.</plot></movie>")
     for title in ["Mar abierto","Órbita","En la niebla","El lago"]:
         shutil.copy(clip, films / (title+".webm"))
@@ -92,6 +93,16 @@ def test(root, browser):
                     print("Engine healthy, setup, permissions, NFO, HLS, series and next episode OK",flush=True)
                 else:
                     assert film["favorite"] and film["time"]==2 and film["library"]=="Cine"
+                    tracks=api.get(url+"/api/tracks/"+film["id"]).json()
+                    sub=tracks["subtitles"][0]["key"]
+                    assert "Cumbre" in api.get(url+"/api/subtitles/"+film["id"]+"/"+sub).text()
+                    assert api.get(url+"/api/admin").json()["encoder"]=="libx264"
+                    manifest=api.post(url+"/api/convert/"+film["id"]+"/0",data={"mode":"auto"}).json()
+                    assert "v360.m3u8" in api.get(url+manifest).text()
+                    assert "v360-0.ts" in api.get(url+manifest.replace("index","v360")).text()
+                    encoders=docker("exec",cid,"ffmpeg","-hide_banner","-encoders")
+                    assert "h264_vaapi" in encoders and "h264_nvenc" in encoders
+                    print("Adaptive HLS, subtitles, CPU fallback and FFmpeg encoder list OK",flush=True)
                     print("New container with persisted account, favorite, progress and library OK",flush=True)
                 page.close()
             except Exception:

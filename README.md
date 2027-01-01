@@ -6,9 +6,9 @@ Servidor multimedia doméstico con interfaz web en español. Una imagen contiene
 
 ## Unraid desde GitHub Container Registry
 
-La plantilla usa `ghcr.io/diegoshock/cineorbe:engine-0.3` para amd64. Si el paquete es privado, su propietario puede habilitar el acceso público en GitHub Packages. Una plantilla pública por sí sola no concede acceso al paquete.
+La plantilla usa `ghcr.io/diegoshock/cineorbe:engine-0.4` para amd64. Si el paquete es privado, su propietario puede habilitar el acceso público en GitHub Packages. Una plantilla pública por sí sola no concede acceso al paquete.
 
-Para actualizar una instalación 0.2, detén Cineorbe y haz una copia de seguridad de /config. En **Docker → Cineorbe → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-0.3` y pulsa **Apply**. Conserva el puerto 18473 y los cuatro montajes. Descargar otra vez el XML por sí solo no cambia la imagen del contenedor existente.
+Para actualizar una instalación 0.2 o 0.3, detén Cineorbe y haz una copia de seguridad de /config. En **Docker → Cineorbe → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-0.4` y pulsa **Apply**. Conserva el puerto 18473 y los cuatro montajes. Descargar otra vez el XML por sí solo no cambia la imagen del contenedor existente.
 
 En la terminal de Unraid, descarga el instalador de la plantilla y confirma las tres rutas. Pulsa Intro para aceptar cada sugerencia o escribe la ruta real del NAS.
 
@@ -42,7 +42,7 @@ La imagen usa UID 99 y GID 100. Si los directorios ya existen, comprueba sus per
 ## Construcción opcional para desarrollo
 
 ```sh
-docker build -t cineorbe:engine-0.3 'https://github.com/diegoshock/CineOrbe.git#docker-engine'
+docker build -t cineorbe:engine-0.4 'https://github.com/diegoshock/CineOrbe.git#docker-engine'
 ```
 
 La etiqueta local sirve para el script de pruebas y para `unraid/run.sh`. La plantilla XML descarga la imagen de GHCR directamente.
@@ -59,7 +59,7 @@ docker run -d --name Cineorbe --restart unless-stopped --init \
   -v /srv/cineorbe/cache:/cache \
   -v /srv/movies:/media/Peliculas:ro \
   -v /srv/tv:/media/Series:ro \
-  cineorbe:engine-0.3
+  cineorbe:engine-0.4
 ```
 
 El primer inicio también requiere la clave de /config/setup-key. No expongas el puerto directamente a Internet. Usa una VPN o un proxy con TLS. Para cookies exclusivas de HTTPS define CINEORBE_SECURE=1. Las sesiones duran 12 horas. La cuenta administradora puede crear usuarios, asignar una biblioteca o todas y cambiar contraseñas. Editar una cuenta revoca sus sesiones. La restricción es por carpeta, sin clasificación de edad.
@@ -86,8 +86,30 @@ Cada carpeta inmediata bajo /media es una biblioteca. En el engranaje de adminis
 - MP4, MKV, WebM, MOV, AVI y M4V. Usa nombres S01E02 o 1x02. Para cada episodio se admite un NFO y un WebVTT del mismo nombre. También se leen movie.nfo, tvshow.nfo y JPEG con sufijos -poster y -fanart.
 - El inventario se actualiza al inicio y cada 900 segundos por defecto. SCAN_INTERVAL admite de 30 a 86400 segundos. **Analizar ahora** solicita un inventario adicional. **Actualizar fichas** vuelve a generar los metadatos. No se siguen enlaces simbólicos. Los archivos inaccesibles pueden desaparecer del inventario hasta el siguiente análisis.
 - TMDB_TOKEN es opcional. Si lo configuras, el servidor puede enviar títulos de las bibliotecas a TMDB para completar fichas y arte. Se omite el modo Personal. Configura el tipo antes de activar el token si tienes vídeos privados. Sin token se usan los archivos locales y fotogramas. Este producto utiliza la API de TMDB pero no está respaldado ni certificado por TMDB.
-- El inicio muestra los títulos añadidos recientemente y filas por biblioteca. Las fichas permiten guardar favoritos, elegir una temporada y reproducir episodios. La reproducción directa depende de los códecs del navegador. HLS genera H.264/AAC progresivo con una pista seleccionada y resolución original o limitada a 1080p, 720p o 480p. Se admite una conversión simultánea a calidad fija. No hay selección adaptativa. Las conversiones siguen hasta el final y no se eliminan automáticamente.
-- La actividad reciente muestra progreso guardado en los últimos 15 segundos. No representa conexiones en tiempo real.
+## Reproducción en Engine 0.4
+
+El reproductor comienza en **Direct Play** y entrega el archivo original. Si el navegador avisa de un error de vídeo, Cineorbe intenta una vez Direct Stream para H.264 de 8 bits en 4:2:0 o HLS adaptativo en los demás casos. Si una película se ve pero no se oye, elige la pista y pulsa **Aplicar audio y calidad**. Algunos navegadores ignoran una pista incompatible sin avisar.
+
+| Modo | Tratamiento |
+| --- | --- |
+| Direct Stream | Conserva el vídeo H.264 compatible, genera audio AAC estéreo y lo empaqueta en HLS. |
+| Adaptativa | Genera variantes H.264/AAC hasta 360p, 480p, 720p y 1080p según la fuente. El cliente elige según el ancho de banda. |
+| HLS fijo | Convierte a resolución original o limita a 480p, 720p o 1080p. |
+
+Solo se ejecuta una conversión a la vez. Las variantes adaptativas de un título se generan juntas y consumen más CPU y espacio. Puedes reproducir mientras se convierte. Para reanudar, el servidor debe haber procesado el punto guardado. Las conversiones continúan al cerrar el reproductor.
+
+- Los subtítulos de texto integrados y los archivos externos SRT, VTT, ASS o SSA se entregan como WebVTT. Ejemplos válidos son `Cumbre.srt` y `Cumbre.es.srt` junto a `Cumbre.mkv`. La extracción de pistas integradas puede tardar. No se conservan todos los estilos ni se convierten PGS o VobSub.
+- **Administración → Reproducción** muestra el codificador preferido, el perfil, el archivo, la resolución, el modo y la posición. El navegador informa cada cinco segundos. Las sesiones caducan tras 20 segundos sin noticias.
+- `CACHE_HOURS` conserva conversiones sin uso durante 24 horas por defecto, con un rango de 1 a 720. La limpieza revisa las carpetas HLS al inicio y cada 15 minutos, omite sesiones activas y se aplaza si hay una conversión. No impone una cuota de espacio.
+
+### GPU opcional en Unraid
+
+Sin dispositivos compartidos funciona por CPU. La opción `ENCODER=auto` prueba NVIDIA NVENC y después VAAPI al arrancar. Si las pruebas fallan usa `libx264`. Puedes fijar `libx264`, `h264_nvenc` o `h264_vaapi` en la plantilla. La aceleración corresponde a la codificación H.264. La decodificación y el escalado siguen en CPU.
+
+- **Intel o AMD**. En Docker Manager comparte el dispositivo `/dev/dri/renderD128` con la misma ruta interna. Si el usuario 99 no tiene permiso, consulta el grupo con `stat -c %g /dev/dri/renderD128` y añade `--group-add=GID` a los parámetros adicionales, sustituyendo GID por el número obtenido.
+- **NVIDIA**. Instala el controlador y el runtime NVIDIA de Unraid. Conserva los parámetros existentes, añade `--runtime=nvidia` y define `NVIDIA_VISIBLE_DEVICES` con el UUID de tu GPU y `NVIDIA_DRIVER_CAPABILITIES=video,compute,utility`.
+
+Recrea el contenedor y comprueba el codificador en Administración. El soporte depende de la GPU y sus controladores. Si una conversión falla antes de publicar la primera lista de reproducción, Cineorbe vuelve a intentarlo por CPU.
 
 ## Bibliotecas inteligentes en 0.3
 
@@ -110,5 +132,5 @@ Para migrar desde la versión de perfiles, copia el contenido del antiguo data/ 
 ## Verificación para desarrollo
 
 - `python3 unraid/engine_test.py` comprueba la imagen local con dos contenedores sucesivos, almacenamiento temporal y una biblioteca de prueba. En el equipo de pruebas requiere Docker Engine, FFmpeg, Chromium y Playwright para Python.
-- Para ensayar una actualización con dos imágenes ya descargadas, usa `UPGRADE_FROM=cineorbe:engine-0.2 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-0.3 python3 unraid/engine_test.py`.
-- Para probar el código fuera de la imagen, ejecuta `npm ci`, `npm run build`, `cargo build --locked`, `npm test`, `python3 metadata_test.py` y `python3 browser_test.py` desde la raíz. Se necesitan Node 24, Rust estable, un compilador C, Python 3, FFmpeg, FFprobe, curl y OpenSSL. El puerto 8080 debe estar libre.
+- Para ensayar una actualización con dos imágenes ya descargadas, usa `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-0.3 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-0.4 python3 unraid/engine_test.py`.
+- Para probar el código fuera de la imagen, ejecuta `npm ci`, `npm run build`, `cargo build --locked`, `npm test`, `python3 playback_test.py`, `python3 metadata_test.py` y `python3 browser_test.py` desde la raíz. Se necesitan Node 24, Rust estable, un compilador C, Python 3, FFmpeg, FFprobe, curl y OpenSSL. El puerto 8080 debe estar libre.
