@@ -6,9 +6,9 @@ Servidor multimedia doméstico con interfaz web en español. Una imagen contiene
 
 ## Unraid desde GitHub Container Registry
 
-La plantilla usa `ghcr.io/diegoshock/cineorbe:engine-0.9` para amd64. Si el paquete es privado, su propietario puede habilitar el acceso público en GitHub Packages. Una plantilla pública por sí sola no concede acceso al paquete.
+La plantilla usa `ghcr.io/diegoshock/cineorbe:engine-1.0` para amd64. Si el paquete es privado, su propietario puede habilitar el acceso público en GitHub Packages. Una plantilla pública por sí sola no concede acceso al paquete.
 
-Para actualizar una instalación 0.2 a 0.8, detén Cineorbe y haz una copia de seguridad de /config. En **Docker → Cineorbe → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-0.9` y pulsa **Apply**. Conserva el puerto 18473 y los cuatro montajes. Descargar otra vez el XML por sí solo no cambia la imagen del contenedor existente.
+Para actualizar una instalación 0.2 a 0.9, detén Cineorbe y haz una copia de seguridad de /config. En **Docker → Cineorbe → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-1.0` y pulsa **Apply**. Conserva el puerto 18473 y los cuatro montajes. Descargar otra vez el XML por sí solo no cambia la imagen del contenedor existente.
 
 En la terminal de Unraid, descarga el instalador de la plantilla y confirma las tres rutas. Pulsa Intro para aceptar cada sugerencia o escribe la ruta real del NAS.
 
@@ -42,7 +42,7 @@ La imagen usa UID 99 y GID 100. Si los directorios ya existen, comprueba sus per
 ## Construcción opcional para desarrollo
 
 ```sh
-docker build -t cineorbe:engine-0.9 'https://github.com/diegoshock/CineOrbe.git#docker-engine'
+docker build -t cineorbe:engine-1.0 'https://github.com/diegoshock/CineOrbe.git#docker-engine'
 ```
 
 La etiqueta local sirve para el script de pruebas y para `unraid/run.sh`. La plantilla XML descarga la imagen de GHCR directamente.
@@ -59,7 +59,7 @@ docker run -d --name Cineorbe --restart unless-stopped --init \
   -v /srv/cineorbe/cache:/cache \
   -v /srv/movies:/media/Peliculas:ro \
   -v /srv/tv:/media/Series:ro \
-  cineorbe:engine-0.9
+  cineorbe:engine-1.0
 ```
 
 El primer inicio también requiere la clave de /config/setup-key. No expongas el puerto directamente a Internet. Usa una VPN o un proxy con TLS. Para cookies exclusivas de HTTPS define CINEORBE_SECURE=1. Las sesiones duran 12 horas. La cuenta administradora puede crear usuarios, asignar una biblioteca o todas y cambiar contraseñas. Editar una cuenta revoca sus sesiones. El acceso por carpeta se combina con el límite de edad opcional.
@@ -84,8 +84,21 @@ Cada carpeta inmediata bajo /media es una biblioteca. En el engranaje de adminis
 ```
 
 - MP4, MKV, WebM, MOV, AVI y M4V. Usa nombres S01E02 o 1x02. Para cada episodio se admite un NFO y un WebVTT del mismo nombre. También se leen movie.nfo, tvshow.nfo y JPEG con sufijos -poster y -fanart.
-- El inventario se actualiza al inicio y cada 900 segundos por defecto. SCAN_INTERVAL admite de 30 a 86400 segundos. **Analizar ahora** solicita un inventario adicional. **Actualizar fichas** vuelve a generar los metadatos. No se siguen enlaces simbólicos. Los archivos inaccesibles pueden desaparecer del inventario hasta el siguiente análisis.
+- El inventario se actualiza al inicio y cada 900 segundos por defecto. SCAN_INTERVAL admite de 30 a 86400 segundos. **Analizar ahora** solicita un inventario adicional. **Actualizar fichas** vuelve a generar los metadatos. No se siguen enlaces simbólicos. Si falla el recorrido, se conserva el inventario anterior.
 - TMDB_TOKEN es opcional. Si lo configuras, el servidor puede enviar títulos de las bibliotecas a TMDB para completar fichas y arte. Se omite el modo Personal. Configura el tipo antes de activar el token si tienes vídeos privados. Sin token se usan los archivos locales y fotogramas. Este producto utiliza la API de TMDB pero no está respaldado ni certificado por TMDB.
+## Rendimiento y administración en Engine 1.0
+
+La primera consulta descarga el catálogo permitido del perfil. Las siguientes envían la etiqueta de la última versión recibida. Si sigue vigente, el servidor responde con HTTP 304 sin repetir los datos. La comprobación automática se hace cada 30 segundos con la pestaña visible y al volver a ella. Un cambio en la biblioteca, la actividad o las tendencias puede requerir una nueva descarga completa.
+
+Los carruseles muestran hasta 48 títulos por tanda y las cuadrículas hasta 96. Pulsa **Ver más** para continuar. Los filtros y la búsqueda operan sobre todos los títulos permitidos.
+
+**Administración → Diagnóstico** muestra la versión, la configuración de importación y de la cookie, y el estado del análisis más reciente desde el arranque. El escáner consulta una sola vez por carpeta y recorrido las fechas de los archivos compartidos de arte y metadatos.
+
+- Si una carpeta de biblioteca antes poblada aparece totalmente vacía, Cineorbe conserva sus fichas y avisa al administrador. Revisa los montajes y pulsa **Analizar ahora** cuando vuelvan los archivos. Los vídeos ausentes no se pueden reproducir. Si retiraste toda la colección a propósito, desactiva esa biblioteca para ocultarla.
+- Si la carpeta aún tiene vídeos, un recorrido completo retira los ausentes. Un error de lectura durante el recorrido interrumpe la actualización del inventario.
+- **Usuarios y dispositivos** permite cerrar todas las sesiones de un perfil. Para la cuenta administradora se mantiene la sesión desde la que se da la orden. La revocación se aplica a las solicitudes siguientes.
+- Usa el mismo origen para la interfaz y la API. El servidor rechaza solicitudes POST que el navegador identifica como procedentes de otro sitio u origen mediante Sec-Fetch-Site. Mantén el servidor en una red de confianza.
+
 ## Fichas y arte en Engine 0.9
 
 Como administrador, abre una película o serie y selecciona **Editar ficha e imágenes**. Las correcciones pertenecen al archivo seleccionado y son comunes a todos los perfiles con acceso. Se conservan tras actualizar las fichas. Si cambias la ruta del archivo, puede recibir otro identificador.
@@ -191,6 +204,8 @@ Para migrar desde la versión de perfiles, copia el contenido del antiguo data/ 
 
 ## Verificación para desarrollo
 
+- Tras compilar el servidor y la interfaz, ejecuta `python3 scale_test.py` para probar 5.000 fichas sintéticas en una base temporal. Comprueba las actualizaciones sin cambios, el marcado de favoritos, la navegación, la búsqueda y la conservación del catálogo ante un montaje vacío. No mide la velocidad de lectura de discos ni la transcodificación en un NAS real.
+
 - `python3 unraid/engine_test.py` comprueba la imagen local con tres contenedores sucesivos, almacenamiento temporal y una biblioteca de prueba. En el equipo de pruebas requiere Docker Engine, FFmpeg, Chromium y Playwright para Python.
-- Para ensayar una actualización con dos imágenes ya descargadas, usa `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-0.8 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-0.9 python3 unraid/engine_test.py`.
+- Para ensayar una actualización con dos imágenes ya descargadas, usa `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-0.9 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-1.0 python3 unraid/engine_test.py`.
 - Para probar el código fuera de la imagen, ejecuta `npm ci`, `npm run build`, `cargo build --locked`, `npm test`, `python3 playback_test.py`, `python3 metadata_test.py`, `python3 operations_test.py`, `python3 browser_test.py`, `python3 discovery_test.py` y `python3 series_test.py` desde la raíz. Se necesitan Node 24, Rust estable, un compilador C, Python 3, FFmpeg, FFprobe, curl y OpenSSL. Ejecuta las pruebas en serie porque comparten el puerto local 8080.
