@@ -1,3 +1,4 @@
+import { Operations } from "./operations";
 import { Avatar } from "./experience";
 import React, { useState, useEffect, useRef } from "react";
 import { LogOut, Settings, Upload, ArrowRight, X } from "lucide-react";
@@ -185,6 +186,7 @@ function Admin({
       </button>
       <small>Administración</small>
       <h2>Tu servidor</h2>
+      <Operations />
       {stats && (
         <div className="stats">
           <div>

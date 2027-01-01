@@ -1,6 +1,7 @@
 mod accounts;
 mod catalog;
 mod engine;
+mod ops;
 use accounts::User;
 use axum::Extension;
 use axum::{
@@ -24,6 +25,7 @@ struct Encoding;
 impl Drop for Encoding {
     fn drop(&mut self) {
         *ENCODING.lock().unwrap() = None;
+        *ops::JOB_STATE.lock().unwrap() = Value::Null;
     }
 }
 static JOB: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(1));
@@ -298,6 +300,9 @@ COMMIT;",
         .unwrap();
     accounts::init(&db().unwrap());
     catalog::init();
+    ops::init();
+    tokio::spawn(ops::monitor());
+    tokio::spawn(ops::timers());
     tokio::spawn(catalog::run());
     tokio::spawn(engine::maintain());
     let mut app = Router::new()
@@ -308,6 +313,7 @@ COMMIT;",
         .route("/api/libraries", post(catalog::configure))
         .route("/api/items/{id}", post(catalog::item))
         .route("/api/favorites/{id}", post(catalog::favorite))
+        .route("/api/operations", get(ops::dashboard).post(ops::command))
         .route("/api/admin", get(accounts::stats).post(accounts::manage))
         .route("/api/upload/{name}", post(upload))
         .route("/api/scan", post(rescan))

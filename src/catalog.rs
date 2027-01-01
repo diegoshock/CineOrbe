@@ -123,11 +123,6 @@ fn inventory() -> rusqlite::Result<Vec<ScanJob>> {
     Ok(pending)
 }
 pub async fn run() {
-    let seconds = env::var("SCAN_INTERVAL")
-        .ok()
-        .and_then(|n| n.parse::<u64>().ok())
-        .unwrap_or(900)
-        .clamp(30, 86400);
     loop {
         SCANNING.store(true, Ordering::Relaxed);
         let mut errors = 0;
@@ -151,11 +146,13 @@ pub async fn run() {
                         .kill_on_drop(true);
                     if !matches!(tokio::time::timeout(std::time::Duration::from_secs(200),command.status()).await,Ok(Ok(s)) if s.success())
                     {
+                        ops::log("error", &format!("No se pudo analizar {}", p.display()));
                         errors += 1;
                         continue;
                     }
                     let path = format!("data/assets/{id}");
                     let Ok(meta) = tokio::fs::read_to_string(format!("{path}.json")).await else {
+                        ops::log("error", &format!("No se pudo analizar {}", p.display()));
                         errors += 1;
                         continue;
                     };
@@ -170,6 +167,7 @@ pub async fn run() {
                         })
                         .is_err()
                     {
+                        ops::log("error", &format!("No se pudo analizar {}", p.display()));
                         errors += 1;
                     }
                 }
@@ -185,6 +183,11 @@ pub async fn run() {
                 [errors],
             );
         }
+        ops::log(
+            if errors > 0 { "error" } else { "info" },
+            &format!("Análisis finalizado · {errors} errores"),
+        );
+        let seconds = ops::schedule().0;
         SCANNING.store(false, Ordering::Relaxed);
         tokio::select! {_=SCAN.notified()=>{},_=tokio::time::sleep(std::time::Duration::from_secs(seconds))=>{}}
     }

@@ -38,7 +38,7 @@ pub fn init(db: &Connection) {
  CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,id INTEGER NOT NULL,expires INTEGER NOT NULL);
  DELETE FROM sessions WHERE expires<=unixepoch();").unwrap()
 }
-fn token(headers: &HeaderMap) -> String {
+pub fn token(headers: &HeaderMap) -> String {
     let raw = headers
         .get(header::COOKIE)
         .and_then(|v| v.to_str().ok())
@@ -52,7 +52,7 @@ fn digest(raw: &str) -> String {
     format!("{:x}", Sha256::digest(raw))
 }
 fn user(headers: &HeaderMap) -> Result<Option<User>, Error> {
-    db()?.query_row("SELECT id,folder,age FROM sessions JOIN accounts USING(id) LEFT JOIN family USING(id) WHERE token=? AND expires>unixepoch()",[token(headers)],|r|Ok(User{id:r.get(0)?,folder:r.get(1)?,limit:r.get(2)?})).optional().map_err(|_|FAIL)
+    db()?.query_row("SELECT id,folder,age FROM sessions JOIN accounts USING(id) LEFT JOIN family USING(id) WHERE token=? AND expires>unixepoch() AND id NOT IN (SELECT id FROM suspended)",[token(headers)],|r|Ok(User{id:r.get(0)?,folder:r.get(1)?,limit:r.get(2)?})).optional().map_err(|_|FAIL)
 }
 pub async fn protect(mut req: Request, next: axum::middleware::Next) -> Result<Response, Error> {
     let u = user(req.headers())?.ok_or(DENIED)?;
@@ -106,13 +106,28 @@ fn issue(
     let mut b = [0u8; 32];
     OsRng.fill_bytes(&mut b);
     let raw = digest(&format!("{b:?}"));
-    let db = db()?;
+    let mut conn = db()?;
+    let db = conn.transaction().map_err(|_| FAIL)?;
     db.execute(
         "DELETE FROM sessions WHERE token=? OR expires<=unixepoch()",
         [token(headers)],
     )
     .map_err(|_| FAIL)?;
-    if db.execute("INSERT INTO sessions SELECT ?,id,unixepoch()+43200 FROM accounts LEFT JOIN family USING(id) WHERE id=? AND hash=? AND pin IS ?",params![digest(&raw),id,expected,pin]).map_err(|_|FAIL)?!=1{return Err(DENIED)}
+    if db.execute("INSERT INTO sessions SELECT ?,id,unixepoch()+43200 FROM accounts LEFT JOIN family USING(id) WHERE id=? AND hash=? AND pin IS ? AND id NOT IN (SELECT id FROM suspended)",params![digest(&raw),id,expected,pin]).map_err(|_|FAIL)?!=1{return Err(DENIED)}
+    let agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("Desconocido")
+        .chars()
+        .take(180)
+        .collect::<String>();
+    db.execute(
+        "INSERT INTO devices VALUES(?,hex(randomblob(16)),?,unixepoch())",
+        params![digest(&raw), agent],
+    )
+    .map_err(|_| FAIL)?;
+    db.commit().map_err(|_| FAIL)?;
+    ops::log("info", &format!("Inicio de sesión · perfil {id}"));
     let secure = if env::var("CINEORBE_SECURE").as_deref() == Ok("1") {
         "; Secure"
     } else {
@@ -154,7 +169,7 @@ pub async fn login(headers: HeaderMap, Json(data): Json<Value>) -> Result<Respon
     let code = data["pin"].as_str().unwrap_or("").to_string();
     let (expected, pin): (String, Option<String>) = db()?
         .query_row(
-            "SELECT hash,pin FROM accounts LEFT JOIN family USING(id) WHERE id=?",
+            "SELECT hash,pin FROM accounts LEFT JOIN family USING(id) WHERE id=? AND id NOT IN (SELECT id FROM suspended)",
             [id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )

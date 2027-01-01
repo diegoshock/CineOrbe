@@ -338,9 +338,12 @@ pub async fn convert(
     }
     fs::create_dir(&tmp).map_err(|_| FAIL)?;
     *ENCODING.lock().unwrap() = Some(dir.clone());
+    *ops::JOB_STATE.lock().unwrap() = json!({"key":format!("{:016x}",rand::random::<u64>()),"path":p.to_string_lossy(),"profile":u.id,"mode":mode,"height":height,"audio":audio,"cancel":false,"encoder":"…","elapsed":0});
     let mut job = tokio::spawn(async move {
         let _permit = permit;
         let _encoding = Encoding;
+        let started = Instant::now();
+        ops::log("info", &format!("Conversión iniciada · {}", p.display()));
         let mut encoder = if copy { "copy" } else { ENCODER.as_str() };
         loop {
             let mut cmd = Command::new("ffmpeg");
@@ -424,6 +427,18 @@ pub async fn convert(
             let mut child = cmd.spawn().map_err(|_| FAIL)?;
             let mut published = false;
             let status = loop {
+                let cancel = {
+                    let mut state = ops::JOB_STATE.lock().unwrap();
+                    state["elapsed"] = json!(started.elapsed().as_secs());
+                    state["encoder"] = json!(encoder);
+                    state["cancel"] == true
+                };
+                if cancel {
+                    let _ = child.kill().await;
+                    let _ = fs::remove_dir_all(&tmp);
+                    ops::log("info", "Conversión detenida por administración");
+                    return Err(StatusCode::CONFLICT);
+                }
                 if adaptive
                     && !published
                     && levels
@@ -447,11 +462,17 @@ pub async fn convert(
                     fs::write(format!("{tmp}/index.m3u8"), master).map_err(|_| FAIL)?;
                 }
                 fs::rename(&tmp, &dir).map_err(|_| FAIL)?;
+                ops::log("info", "Conversión completada");
                 return Ok::<(), Error>(());
             }
             if copy || encoder == "libx264" || PathBuf::from(format!("{tmp}/index.m3u8")).exists() {
+                ops::log(
+                    "error",
+                    &format!("FFmpeg terminó con {status} · {encoder} · {}", p.display()),
+                );
                 return Err(FAIL);
             }
+            ops::log("error", "Falló la GPU. Se reintenta por CPU");
             encoder = "libx264";
         }
     });

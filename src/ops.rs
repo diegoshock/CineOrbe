@@ -1,0 +1,439 @@
+//! Administrative actions are restricted to the owner. Restore runs only on startup.
+use super::*;
+use axum::http::HeaderMap;
+use rusqlite::params;
+use std::{
+    fs,
+    os::unix::fs::OpenOptionsExt,
+    sync::Mutex,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+const ROOT: &str = "data/backups";
+const MARKER: &str = "data/restore-next";
+static COPY: Mutex<()> = Mutex::new(());
+static METRICS: Mutex<Value> = Mutex::new(Value::Null);
+pub static JOB_STATE: Mutex<Value> = Mutex::new(Value::Null);
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+pub fn log(level: &str, message: &str) {
+    if let Ok(c) = db() {
+        let _ = c.execute(
+            "INSERT INTO events(created,level,message) VALUES(unixepoch(),?,?)",
+            params![level, message],
+        );
+    }
+}
+pub fn init() {
+    db().unwrap().execute_batch("
+      CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY,created INTEGER,level TEXT,message TEXT);
+      CREATE TRIGGER IF NOT EXISTS trim_events AFTER INSERT ON events BEGIN
+        DELETE FROM events WHERE seq<=new.seq-500;
+      END;
+      CREATE TABLE IF NOT EXISTS schedule(id INTEGER PRIMARY KEY,scan INTEGER,hours INTEGER,next INTEGER);
+      CREATE TABLE IF NOT EXISTS suspended(id INTEGER PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS devices(token TEXT PRIMARY KEY,device TEXT UNIQUE,agent TEXT,started INTEGER);
+      CREATE TRIGGER IF NOT EXISTS clear_device AFTER DELETE ON sessions BEGIN
+        DELETE FROM devices WHERE token=old.token;
+      END;
+      INSERT OR IGNORE INTO devices SELECT token,hex(randomblob(16)),'Sesión anterior',expires-43200 FROM sessions;
+    ").unwrap();
+    if fs::create_dir_all(ROOT).is_err() {
+        log("error", "No se puede crear /config/backups");
+    }
+    if std::path::Path::new(MARKER).exists() {
+        let result = restore();
+        if let Err(e) = result {
+            eprintln!("Restauración rechazada: {e}");
+            log(
+                "error",
+                "Restauración rechazada. Revisa la copia y el espacio en /config.",
+            );
+            let _ = fs::remove_file(MARKER);
+        }
+    }
+    log("info", "Servidor iniciado");
+}
+fn valid(name: &str) -> bool {
+    let Some(stem) = name.strip_suffix(".db") else {
+        return false;
+    };
+    let mut pieces = stem.split('-');
+    matches!(pieces.next(), Some("manual" | "auto" | "previa"))
+        && pieces.next().is_some_and(|s| s.parse::<u64>().is_ok())
+        && pieces
+            .next()
+            .is_some_and(|s| s.len() == 16 && s.chars().all(|c| c.is_ascii_hexdigit()))
+        && pieces.next().is_none()
+}
+fn checked(name: &str) -> Result<Connection, Error> {
+    if !valid(name) {
+        return Err(BAD);
+    }
+    let path = PathBuf::from(ROOT).join(name);
+    if !path.is_file() || path.is_symlink() {
+        return Err(BAD);
+    }
+    let c = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|_| BAD)?;
+    let integrity: String = c
+        .query_row("PRAGMA quick_check", [], |r| r.get(0))
+        .map_err(|_| BAD)?;
+    if integrity!="ok" || !c.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=1) AND NOT EXISTS(SELECT 1 FROM sessions) AND (SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('profiles','catalog','libraries','family','guidance','events','preferences','devices','schedule','playback','suspended'))=11",[],|r|r.get::<_,bool>(0)).map_err(|_|BAD)?{return Err(BAD)}
+    Ok(c)
+}
+fn backups() -> Vec<Value> {
+    let mut list = vec![];
+    if let Ok(entries) = fs::read_dir(ROOT) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !valid(&name) || !entry.file_type().is_ok_and(|f| f.is_file()) {
+                continue;
+            }
+            if let Ok(m) = entry.metadata() {
+                let created = name.split('-').nth(1).unwrap().parse::<u64>().unwrap();
+                list.push(json!({"created":created,"name":name,"size":m.len()}));
+            }
+        }
+    }
+    list.sort_by_key(|v| std::cmp::Reverse(v["created"].as_u64()));
+    list
+}
+fn snapshot(kind: &str) -> Result<String, Error> {
+    let name = format!("{kind}-{}-{:016x}.db", now(), rand::random::<u64>());
+    let path = PathBuf::from(ROOT).join(&name);
+    let tmp = path.with_extension("part");
+    fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&tmp)
+        .map_err(|_| FAIL)?;
+    let result = (|| {
+        let src = db()?;
+        let mut dst = Connection::open(&tmp).map_err(|_| FAIL)?;
+        rusqlite::backup::Backup::new(&src, &mut dst)
+            .map_err(|_| FAIL)?
+            .run_to_completion(128, Duration::from_millis(5), None)
+            .map_err(|_| FAIL)?;
+        dst.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; DELETE FROM sessions; DELETE FROM devices;").map_err(|_|FAIL)?;
+        drop(dst);
+        fs::rename(&tmp, &path).map_err(|_| FAIL)?;
+        checked(&name)?;
+        Ok(name.clone())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+        let _ = fs::remove_file(&path);
+    }
+    result
+}
+fn pending() -> Option<String> {
+    fs::read_to_string(MARKER).ok().filter(|n| valid(n))
+}
+fn restore() -> Result<(), Error> {
+    let name = pending().ok_or(BAD)?;
+    let src = checked(&name)?;
+    let safety = snapshot("previa")?;
+    // Consume the request before modifying the database, so a restart cannot replay it.
+    fs::remove_file(MARKER).map_err(|_| FAIL)?;
+    let mut dst = db()?;
+    rusqlite::backup::Backup::new(&src, &mut dst)
+        .map_err(|_| FAIL)?
+        .run_to_completion(128, Duration::from_millis(1), None)
+        .map_err(|_| FAIL)?;
+    log(
+        "info",
+        &format!("Restaurada {name}. Estado anterior en {safety}"),
+    );
+    Ok(())
+}
+fn backup(automatic: bool) -> Result<(), Error> {
+    let _guard = COPY.try_lock().map_err(|_| StatusCode::CONFLICT)?;
+    let name = snapshot(if automatic { "auto" } else { "manual" })?;
+    log("info", &format!("Copia verificada · {name}"));
+    if automatic {
+        let pin = pending();
+        for file in backups()
+            .iter()
+            .filter_map(|v| v["name"].as_str())
+            .filter(|n| n.starts_with("auto-"))
+            .skip(7)
+        {
+            if pin.as_deref() != Some(file) {
+                let _ = fs::remove_file(PathBuf::from(ROOT).join(file));
+            }
+        }
+    }
+    Ok(())
+}
+pub fn schedule() -> (u64, u64, u64) {
+    let default = env::var("SCAN_INTERVAL")
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(900)
+        .clamp(30, 86400);
+    db().ok()
+        .and_then(|c| {
+            c.query_row("SELECT scan,hours,next FROM schedule WHERE id=1", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .ok()
+        })
+        .unwrap_or((default, 0, 0))
+}
+fn scheduled() {
+    let (_, hours, next) = schedule();
+    if hours > 0 && next <= now() {
+        let result = backup(true);
+        let delay = if result.is_ok() {
+            hours * 3600
+        } else {
+            log(
+                "error",
+                "No se pudo crear la copia programada. Reintento en 15 minutos.",
+            );
+            900
+        };
+        if let Ok(c) = db() {
+            let _ = c.execute(
+                "UPDATE schedule SET next=? WHERE next=? AND hours=?",
+                params![now() + delay, next, hours],
+            );
+        }
+    }
+}
+fn disks() -> Vec<Value> {
+    let mut out = vec![];
+    for (path, label) in [("data", "/config"), ("cache", "/cache")] {
+        if let Ok(df) = std::process::Command::new("df")
+            .args(["-Pk", path])
+            .output()
+        {
+            let fields = String::from_utf8_lossy(&df.stdout);
+            let parts: Vec<_> = fields
+                .lines()
+                .nth(1)
+                .unwrap_or("")
+                .split_whitespace()
+                .collect();
+            if parts.len() >= 6 {
+                let bytes = |index: usize| {
+                    parts[index]
+                        .parse::<u64>()
+                        .unwrap_or(0)
+                        .saturating_mul(1024)
+                };
+                out.push(json!({"path":label,"total":bytes(1),"used":bytes(2),"free":bytes(3)}))
+            }
+        }
+    }
+    out
+}
+fn sample(prev: &mut Option<(u64, u64)>) -> Value {
+    let mut cpu = None;
+    if let Ok(raw) = fs::read_to_string("/proc/stat") {
+        let fields: Vec<u64> = raw
+            .lines()
+            .next()
+            .unwrap_or("")
+            .split_whitespace()
+            .skip(1)
+            .take(8)
+            .filter_map(|s| s.parse().ok())
+            .collect();
+        if fields.len() >= 5 {
+            let total = fields.iter().sum::<u64>();
+            let idle = fields[3] + fields[4];
+            if let Some((last, rest)) = prev.replace((total, idle))
+                && total > last
+            {
+                let delta = total - last;
+                cpu = Some(delta.saturating_sub(idle.saturating_sub(rest)) * 100 / delta)
+            }
+        }
+    }
+    let mem = fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    let bytes = |key: &str| {
+        mem.lines()
+            .find(|s| s.starts_with(key))
+            .and_then(|s| s.split_whitespace().nth(1)?.parse::<u64>().ok())
+            .map(|n| n * 1024)
+    };
+    let ram = bytes("MemTotal:");
+    let used = ram
+        .zip(bytes("MemAvailable:"))
+        .map(|(a, b)| a.saturating_sub(b));
+    json!({"cpu":cpu,"ram":ram,"used":used,"disks":disks(),"at":now()})
+}
+pub async fn monitor() {
+    let mut prev = None;
+    loop {
+        if let Ok((data, updated)) =
+            tokio::task::spawn_blocking(move || (sample(&mut prev), prev)).await
+        {
+            prev = updated;
+            *METRICS.lock().unwrap() = data;
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+}
+pub async fn timers() {
+    loop {
+        let _ = tokio::task::spawn_blocking(scheduled).await;
+        tokio::time::sleep(Duration::from_secs(30)).await
+    }
+}
+fn rows(c: &Connection, sql: &str) -> Result<Vec<Value>, Error> {
+    c.prepare(sql)
+        .map_err(|_| FAIL)?
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(|_| FAIL)?
+        .map(|r| serde_json::from_str(&r.map_err(|_| FAIL)?).map_err(|_| FAIL))
+        .collect()
+}
+fn overview(current: String) -> Result<Json<Value>, Error> {
+    let c = db()?;
+    let events = rows(
+        &c,
+        "SELECT json_object('at',created,'level',level,'message',message) FROM events ORDER BY seq DESC LIMIT 80",
+    )?;
+    let people = rows(
+        &c,
+        "SELECT json_object('id',id,'name',name,'blocked',id IN(SELECT id FROM suspended)) FROM profiles JOIN accounts USING(id) ORDER BY id",
+    )?;
+    let devices = rows(
+        &c,
+        "SELECT json_object('device',device,'name',name,'agent',agent,'started',started,'expires',expires) FROM devices JOIN sessions USING(token) JOIN profiles USING(id) WHERE expires>unixepoch() ORDER BY started DESC",
+    )?;
+    let own = c
+        .query_row("SELECT device FROM devices WHERE token=?", [current], |r| {
+            r.get::<_, String>(0)
+        })
+        .optional()
+        .map_err(|_| FAIL)?;
+    let (scan, hours, next) = schedule();
+    let metrics = METRICS.lock().unwrap().clone();
+    let job = JOB_STATE.lock().unwrap().clone();
+    Ok(Json(
+        json!({"metrics":metrics,"job":job,"events":events,"people":people,"devices":devices,"own":own,"backups":backups(),"pending":pending(),"scan":scan,"hours":hours,"next":next}),
+    ))
+}
+pub async fn dashboard(
+    Extension(u): Extension<User>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, Error> {
+    u.admin()?;
+    tokio::task::spawn_blocking(move || overview(accounts::token(&headers)))
+        .await
+        .map_err(|_| FAIL)?
+}
+fn action(data: Value, current: String) -> Result<(), Error> {
+    let mut c = db()?;
+    let name = data["name"].as_str().unwrap_or("");
+    match data["action"].as_str().ok_or(BAD)? {
+        "backup" => return backup(false),
+        "restore" => {
+            let _guard = COPY.try_lock().map_err(|_| StatusCode::CONFLICT)?;
+            checked(name)?;
+            let tmp = "data/restore-next.part";
+            fs::write(tmp, name)
+                .and_then(|_| fs::rename(tmp, MARKER))
+                .map_err(|_| FAIL)?;
+            log("info", &format!("Restauración programada · {name}"));
+        }
+        "undo" => {
+            let _guard = COPY.try_lock().map_err(|_| StatusCode::CONFLICT)?;
+            fs::remove_file(MARKER).map_err(|_| BAD)?;
+            log("info", "Restauración cancelada");
+        }
+        "schedule" => {
+            let scan = data["scan"]
+                .as_u64()
+                .filter(|n| (30..=86400).contains(n))
+                .ok_or(BAD)?;
+            let hours = data["hours"]
+                .as_u64()
+                .filter(|n| matches!(n, 0 | 6 | 12 | 24 | 168))
+                .ok_or(BAD)?;
+            let next = if hours == 0 { 0 } else { now() + hours * 3600 };
+            c.execute(
+                "INSERT OR REPLACE INTO schedule VALUES(1,?,?,?)",
+                params![scan, hours, next],
+            )
+            .map_err(|_| FAIL)?;
+            SCAN.notify_one();
+            log("info", "Programación actualizada");
+        }
+        "revoke" => {
+            if c.execute("DELETE FROM sessions WHERE token=(SELECT token FROM devices WHERE device=?) AND token<>?",params![name,current]).map_err(|_|FAIL)?!=1{return Err(BAD)}
+            log("info", "Sesión de dispositivo revocada");
+        }
+        "block" => {
+            let id = data["id"].as_i64().filter(|n| *n > 1).ok_or(BAD)?;
+            let block = data["block"].as_bool().ok_or(BAD)?;
+            let tx = c.transaction().map_err(|_| FAIL)?;
+            if block {
+                if tx
+                    .execute(
+                        "INSERT OR IGNORE INTO suspended SELECT id FROM accounts WHERE id=?",
+                        [id],
+                    )
+                    .map_err(|_| FAIL)?
+                    == 0
+                {
+                    return Err(BAD);
+                }
+                tx.execute("DELETE FROM sessions WHERE id=?", [id])
+                    .map_err(|_| FAIL)?;
+            } else if tx
+                .execute("DELETE FROM suspended WHERE id=?", [id])
+                .map_err(|_| FAIL)?
+                == 0
+            {
+                return Err(BAD);
+            }
+            tx.commit().map_err(|_| FAIL)?;
+            log(
+                "info",
+                &format!(
+                    "Perfil {id} · {}",
+                    if block { "suspendido" } else { "reactivado" }
+                ),
+            );
+        }
+        "cancel" => {
+            let mut job = JOB_STATE.lock().unwrap();
+            if job.is_null() || job["key"] != name {
+                return Err(StatusCode::CONFLICT);
+            }
+            job["cancel"] = json!(true);
+        }
+        _ => return Err(BAD),
+    }
+    Ok(())
+}
+pub async fn command(
+    Extension(u): Extension<User>,
+    headers: HeaderMap,
+    Json(data): Json<Value>,
+) -> Result<(), Error> {
+    u.admin()?;
+    tokio::task::spawn_blocking(move || {
+        let result = action(data, accounts::token(&headers));
+        if result == Err(FAIL) {
+            log(
+                "error",
+                "Falló una operación de administración. Comprueba espacio y permisos en /config.",
+            )
+        }
+        result
+    })
+    .await
+    .map_err(|_| FAIL)?
+}
