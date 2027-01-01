@@ -9,7 +9,7 @@ import tempfile
 import time
 from playwright.sync_api import sync_playwright
 
-IMAGE = os.getenv("TEST_IMAGE", "cineorbe:engine-0.5")
+IMAGE = os.getenv("TEST_IMAGE", "cineorbe:engine-0.6")
 FIRST_IMAGE = os.getenv("UPGRADE_FROM", IMAGE)
 
 
@@ -49,7 +49,8 @@ def test(root, browser):
     password=secrets.token_hex(16)
     config=docker("volume","create")
     try:
-        for first in [True, False]:
+        for stage in range(3):
+            first=stage==0
             cid=docker("run","--rm","-d","--pull=never","--init","--user","99:100",
                        "--security-opt","no-new-privileges","--cap-drop","ALL",
                        "-p","127.0.0.1::8080","-v",config+":/config","-v","/cache",
@@ -91,8 +92,22 @@ def test(root, browser):
                     page.wait_for_function('document.querySelector("video")?.currentTime>0.5')
                     wait_for(lambda:docker("inspect","-f","{{.State.Health.Status}}",cid)=="healthy")
                     print("Engine healthy, setup, permissions, NFO, HLS, series and next episode OK",flush=True)
+                elif stage==2:
+                    dashboard=api.get(url+"/api/operations").json()
+                    assert not dashboard["pending"]
+                    assert any(b["name"].startswith("previa-") for b in dashboard["backups"])
+                    assert dashboard["scan"]==1200 and len(dashboard["devices"])==1
+                    assert film["favorite"] and film["library"]=="Cine" and film["time"]==2
+                    print("Restore and pre-restore snapshot verified in third container",flush=True)
                 else:
                     assert film["favorite"] and film["time"]==2 and film["library"]=="Cine"
+                    ops=url+"/api/operations"
+                    assert api.post(ops,data={"action":"schedule","scan":1200,"hours":12}).ok
+                    assert api.post(ops,data={"action":"backup"}).ok
+                    state=api.get(ops).json()
+                    assert len(state["metrics"]["disks"])==2
+                    assert api.post(ops,data={"action":"schedule","scan":900,"hours":0}).ok
+                    assert api.post(ops,data={"action":"restore","name":state["backups"][0]["name"]}).ok
                     page.get_by_label("Personalizar",exact=True).click()
                     page.get_by_label("Avatar 3",exact=True).click()
                     page.get_by_label("Océano",exact=True).click()
