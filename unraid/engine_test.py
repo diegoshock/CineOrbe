@@ -9,7 +9,7 @@ import tempfile
 import time
 from playwright.sync_api import sync_playwright
 
-IMAGE = os.getenv("TEST_IMAGE", "cineorbe:engine-0.4")
+IMAGE = os.getenv("TEST_IMAGE", "cineorbe:engine-0.5")
 FIRST_IMAGE = os.getenv("UPGRADE_FROM", IMAGE)
 
 
@@ -93,6 +93,20 @@ def test(root, browser):
                     print("Engine healthy, setup, permissions, NFO, HLS, series and next episode OK",flush=True)
                 else:
                     assert film["favorite"] and film["time"]==2 and film["library"]=="Cine"
+                    page.get_by_label("Personalizar",exact=True).click()
+                    page.get_by_label("Avatar 3",exact=True).click()
+                    page.get_by_label("Océano",exact=True).click()
+                    page.get_by_text("Guardar preferencias",exact=True).click()
+                    page.locator(".prefs").wait_for(state="hidden")
+                    assert api.get(url+"/api/preferences").json()["avatar"]==2
+                    assert api.post(url+"/api/items/"+film["id"],data={"guidance":{"age":7,"intro":[0,3]}}).ok
+                    page.reload()
+                    page.get_by_role("button",name="Películas",exact=True).click()
+                    page.locator(".grid button",has_text="Cumbre").click()
+                    page.locator(".sheet .primary").click()
+                    page.get_by_role("button",name="Saltar introducción").click()
+                    page.wait_for_function('document.querySelector("video")?.currentTime>=3')
+                    print("Preferences and skip controls OK",flush=True)
                     tracks=api.get(url+"/api/tracks/"+film["id"]).json()
                     sub=tracks["subtitles"][0]["key"]
                     assert "Cumbre" in api.get(url+"/api/subtitles/"+film["id"]+"/"+sub).text()

@@ -6,9 +6,9 @@ Servidor multimedia doméstico con interfaz web en español. Una imagen contiene
 
 ## Unraid desde GitHub Container Registry
 
-La plantilla usa `ghcr.io/diegoshock/cineorbe:engine-0.4` para amd64. Si el paquete es privado, su propietario puede habilitar el acceso público en GitHub Packages. Una plantilla pública por sí sola no concede acceso al paquete.
+La plantilla usa `ghcr.io/diegoshock/cineorbe:engine-0.5` para amd64. Si el paquete es privado, su propietario puede habilitar el acceso público en GitHub Packages. Una plantilla pública por sí sola no concede acceso al paquete.
 
-Para actualizar una instalación 0.2 o 0.3, detén Cineorbe y haz una copia de seguridad de /config. En **Docker → Cineorbe → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-0.4` y pulsa **Apply**. Conserva el puerto 18473 y los cuatro montajes. Descargar otra vez el XML por sí solo no cambia la imagen del contenedor existente.
+Para actualizar una instalación 0.2, 0.3 o 0.4, detén Cineorbe y haz una copia de seguridad de /config. En **Docker → Cineorbe → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-0.5` y pulsa **Apply**. Conserva el puerto 18473 y los cuatro montajes. Descargar otra vez el XML por sí solo no cambia la imagen del contenedor existente.
 
 En la terminal de Unraid, descarga el instalador de la plantilla y confirma las tres rutas. Pulsa Intro para aceptar cada sugerencia o escribe la ruta real del NAS.
 
@@ -42,7 +42,7 @@ La imagen usa UID 99 y GID 100. Si los directorios ya existen, comprueba sus per
 ## Construcción opcional para desarrollo
 
 ```sh
-docker build -t cineorbe:engine-0.4 'https://github.com/diegoshock/CineOrbe.git#docker-engine'
+docker build -t cineorbe:engine-0.5 'https://github.com/diegoshock/CineOrbe.git#docker-engine'
 ```
 
 La etiqueta local sirve para el script de pruebas y para `unraid/run.sh`. La plantilla XML descarga la imagen de GHCR directamente.
@@ -59,10 +59,10 @@ docker run -d --name Cineorbe --restart unless-stopped --init \
   -v /srv/cineorbe/cache:/cache \
   -v /srv/movies:/media/Peliculas:ro \
   -v /srv/tv:/media/Series:ro \
-  cineorbe:engine-0.4
+  cineorbe:engine-0.5
 ```
 
-El primer inicio también requiere la clave de /config/setup-key. No expongas el puerto directamente a Internet. Usa una VPN o un proxy con TLS. Para cookies exclusivas de HTTPS define CINEORBE_SECURE=1. Las sesiones duran 12 horas. La cuenta administradora puede crear usuarios, asignar una biblioteca o todas y cambiar contraseñas. Editar una cuenta revoca sus sesiones. La restricción es por carpeta, sin clasificación de edad.
+El primer inicio también requiere la clave de /config/setup-key. No expongas el puerto directamente a Internet. Usa una VPN o un proxy con TLS. Para cookies exclusivas de HTTPS define CINEORBE_SECURE=1. Las sesiones duran 12 horas. La cuenta administradora puede crear usuarios, asignar una biblioteca o todas y cambiar contraseñas. Editar una cuenta revoca sus sesiones. El acceso por carpeta se combina con el límite de edad opcional.
 
 ## Bibliotecas
 
@@ -86,7 +86,21 @@ Cada carpeta inmediata bajo /media es una biblioteca. En el engranaje de adminis
 - MP4, MKV, WebM, MOV, AVI y M4V. Usa nombres S01E02 o 1x02. Para cada episodio se admite un NFO y un WebVTT del mismo nombre. También se leen movie.nfo, tvshow.nfo y JPEG con sufijos -poster y -fanart.
 - El inventario se actualiza al inicio y cada 900 segundos por defecto. SCAN_INTERVAL admite de 30 a 86400 segundos. **Analizar ahora** solicita un inventario adicional. **Actualizar fichas** vuelve a generar los metadatos. No se siguen enlaces simbólicos. Los archivos inaccesibles pueden desaparecer del inventario hasta el siguiente análisis.
 - TMDB_TOKEN es opcional. Si lo configuras, el servidor puede enviar títulos de las bibliotecas a TMDB para completar fichas y arte. Se omite el modo Personal. Configura el tipo antes de activar el token si tienes vídeos privados. Sin token se usan los archivos locales y fotogramas. Este producto utiliza la API de TMDB pero no está respaldado ni certificado por TMDB.
-## Reproducción en Engine 0.4
+## Perfiles y reproductor en Engine 0.5
+
+Pulsa el icono de avatar de la cabecera para abrir **Personalizar**. Elige uno de ocho avatares, un acento predefinido o un color personalizado. Crimson sigue siendo el valor inicial. En Inicio puedes ocultar el destacado y cinco filas. Las bibliotecas permanecen visibles. Activa el modo TV para ampliar los controles y desplazarte con flechas y OK en navegadores compatibles. Escape cierra los diálogos o vuelve del reproductor. Guarda los cambios para sincronizarlos por perfil. La reproducción automática del capítulo siguiente se puede desactivar aquí.
+
+El reproductor incluye posición, pausa, saltos de diez segundos, volumen, velocidad y pantalla completa. También admite la tecla K para pausar o continuar. Para saltar la introducción o los créditos, Cineorbe consulta los capítulos del archivo al abrirlo. Se reconocen nombres como Intro, Opening, Introducción, Credits y Créditos finales. Si faltan, el administrador puede abrir **Edad y saltos de reproducción** en la ficha de la versión o junto a cada episodio e indicar los intervalos en segundos. Los intervalos manuales prevalecen sobre los capítulos. No hay detección por análisis del audio o las imágenes.
+
+### Cuentas familiares
+
+1. En cada ficha, asigna una edad mínima entre 0 y 18 a los archivos que quieras autorizar. Cada episodio y versión tiene clasificación independiente.
+2. En **Administración**, crea o edita la cuenta familiar. Selecciona el acceso por carpeta y, opcionalmente, una edad máxima. Con límite, solo se muestran los archivos clasificados con edad mínima igual o inferior. El servidor verifica la restricción también en vídeo, HLS, imágenes y subtítulos. Dejar el campo vacío desactiva el filtro de edad.
+3. Para pedir un PIN además de la contraseña al entrar, introduce entre cuatro y ocho cifras. En una cuenta existente, dejar el PIN vacío conserva el anterior. Para eliminarlo marca **Quitar PIN**. El PIN se almacena con Argon2. No se solicita al reanudar una sesión abierta. Cierra la sesión en dispositivos compartidos.
+
+Los perfiles anteriores conservan sus permisos sin límite de edad ni PIN hasta que un administrador los configure. Si cambias de ruta o sustituyes un archivo, vuelve a revisar su clasificación y sus intervalos. Una versión anterior a 0.5 desconoce las restricciones por edad y el PIN.
+
+## Reproducción y transcodificación
 
 El reproductor comienza en **Direct Play** y entrega el archivo original. Si el navegador avisa de un error de vídeo, Cineorbe intenta una vez Direct Stream para H.264 de 8 bits en 4:2:0 o HLS adaptativo en los demás casos. Si una película se ve pero no se oye, elige la pista y pulsa **Aplicar audio y calidad**. Algunos navegadores ignoran una pista incompatible sin avisar.
 
@@ -132,5 +146,5 @@ Para migrar desde la versión de perfiles, copia el contenido del antiguo data/ 
 ## Verificación para desarrollo
 
 - `python3 unraid/engine_test.py` comprueba la imagen local con dos contenedores sucesivos, almacenamiento temporal y una biblioteca de prueba. En el equipo de pruebas requiere Docker Engine, FFmpeg, Chromium y Playwright para Python.
-- Para ensayar una actualización con dos imágenes ya descargadas, usa `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-0.3 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-0.4 python3 unraid/engine_test.py`.
+- Para ensayar una actualización con dos imágenes ya descargadas, usa `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-0.4 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-0.5 python3 unraid/engine_test.py`.
 - Para probar el código fuera de la imagen, ejecuta `npm ci`, `npm run build`, `cargo build --locked`, `npm test`, `python3 playback_test.py`, `python3 metadata_test.py` y `python3 browser_test.py` desde la raíz. Se necesitan Node 24, Rust estable, un compilador C, Python 3, FFmpeg, FFprobe, curl y OpenSSL. El puerto 8080 debe estar libre.
