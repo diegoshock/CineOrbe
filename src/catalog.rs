@@ -14,6 +14,8 @@ pub fn init() {
   metadata TEXT,poster INTEGER DEFAULT 0,subs INTEGER DEFAULT 0,stamp TEXT);
  CREATE TABLE IF NOT EXISTS favorites(profile INTEGER,id TEXT,PRIMARY KEY(profile,id));
  CREATE TABLE IF NOT EXISTS locales(root TEXT PRIMARY KEY,locale TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS edits(id TEXT PRIMARY KEY,fields TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS custom_art(id TEXT,slot TEXT,mime TEXT,bytes BLOB,revision TEXT,PRIMARY KEY(id,slot));
  CREATE TABLE IF NOT EXISTS matches(id TEXT PRIMARY KEY,external TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS collections(profile INTEGER,id TEXT,name TEXT,PRIMARY KEY(profile,id,name));
  CREATE INDEX IF NOT EXISTS trends ON playback(id,updated);
@@ -264,7 +266,10 @@ pub async fn item(
 ) -> Result<(), Error> {
     find(&u, &id)?;
     let c = db()?;
-    if let Some(input) = data.get("guidance") {
+    if let Some(edits) = data.get("edits") {
+        u.admin()?;
+        editor::save(&c, &id, edits)?;
+    } else if let Some(input) = data.get("guidance") {
         u.admin()?;
         let age = accounts::age(input.get("age").ok_or(BAD)?)?;
         let mut markers = json!({});
@@ -380,16 +385,23 @@ pub fn read(u: User) -> Result<Json<Vec<Value>>, Error> {
     let mut q=c.prepare("SELECT c.id,c.path,c.added,c.metadata,c.poster,c.subs,c.root,l.label,l.kind,coalesce(p.time,0.0),coalesce(p.updated,0),f.id IS NOT NULL,
  (SELECT json_group_array(name) FROM collections WHERE profile=?1 AND id=c.id),
  (SELECT count(*) FROM playback WHERE id=c.id AND updated>=unixepoch()-604800),
- (SELECT external FROM matches WHERE id=c.id),g.age,g.markers
+ (SELECT external FROM matches WHERE id=c.id),g.age,g.markers,
+ (SELECT fields FROM edits WHERE id=c.id),
+ (SELECT json_group_object(slot,revision) FROM custom_art WHERE id=c.id)
  FROM catalog c JOIN libraries l USING(root) LEFT JOIN guidance g ON g.id=c.id
  LEFT JOIN playback p ON p.id=c.id AND p.profile=?1
  LEFT JOIN favorites f ON f.id=c.id AND f.profile=?1
  WHERE l.kind!='disabled' AND (?2='' OR c.root=?2) AND (?3 IS NULL OR g.age<=?3) ORDER BY c.added DESC,c.path").map_err(|_|FAIL)?;
     let rows=q.query_map(params![u.id,u.folder,u.limit],|r|{
  let p=PathBuf::from(r.get::<_,String>(1)?);
- let meta=r.get::<_,Option<String>>(3)?.and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or_default();
+ let mut meta=r.get::<_,Option<String>>(3)?.and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or_default();
+ let edits=r.get::<_,Option<String>>(17)?.and_then(|s|serde_json::from_str::<Value>(&s).ok()).unwrap_or(json!({}));
+ let art=serde_json::from_str::<Value>(&r.get::<_,String>(18)?).unwrap_or(json!({}));
+ for (field,v) in edits.as_object().into_iter().flatten(){meta[field]=v.clone();}
+ if art["wide"].is_string(){meta["backdrop"]=json!(true);}
+ if art["logo"].is_string(){meta["logo"]=json!(true);}
  let title=meta["title"].as_str().map(String::from).unwrap_or_else(||p.file_stem().unwrap().to_string_lossy().replace(['.','_']," "));
- Ok(json!({"id":r.get::<_,String>(0)?,"added":r.get::<_,i64>(2)?,"meta":meta,"poster":r.get::<_,bool>(4)?,"subs":r.get::<_,bool>(5)?,"root":r.get::<_,String>(6)?,"library":r.get::<_,String>(7)?,"kind":r.get::<_,String>(8)?,"time":r.get::<_,f64>(9)?,"updated":r.get::<_,i64>(10)?,"favorite":r.get::<_,bool>(11)?,"lists":serde_json::from_str::<Value>(&r.get::<_,String>(12)?).unwrap_or_default(),"trend":r.get::<_,i64>(13)?,"external":r.get::<_,Option<String>>(14)?,"age":r.get::<_,Option<i64>>(15)?,"markers":r.get::<_,Option<String>>(16)?.and_then(|s|serde_json::from_str::<Value>(&s).ok()),"filename":p.file_name().unwrap().to_string_lossy(),"title":title,"folder":p.parent().unwrap().strip_prefix("media").unwrap().to_string_lossy()}))
+ Ok(json!({"id":r.get::<_,String>(0)?,"added":r.get::<_,i64>(2)?,"meta":meta,"edits":edits,"art":art,"poster":art["poster"].is_string() || r.get::<_,bool>(4)?,"subs":r.get::<_,bool>(5)?,"root":r.get::<_,String>(6)?,"library":r.get::<_,String>(7)?,"kind":r.get::<_,String>(8)?,"time":r.get::<_,f64>(9)?,"updated":r.get::<_,i64>(10)?,"favorite":r.get::<_,bool>(11)?,"lists":serde_json::from_str::<Value>(&r.get::<_,String>(12)?).unwrap_or_default(),"trend":r.get::<_,i64>(13)?,"external":r.get::<_,Option<String>>(14)?,"age":r.get::<_,Option<i64>>(15)?,"markers":r.get::<_,Option<String>>(16)?.and_then(|s|serde_json::from_str::<Value>(&s).ok()),"filename":p.file_name().unwrap().to_string_lossy(),"title":title,"folder":p.parent().unwrap().strip_prefix("media").unwrap().to_string_lossy()}))
  }).map_err(|_|FAIL)?;
     Ok(Json(rows.collect::<Result<Vec<_>, _>>().map_err(|_| FAIL)?))
 }

@@ -19,7 +19,19 @@ def response(request, timeout):
         return io.BytesIO(b"fixture")
     url = request.full_url
     assert "language=es-CL" in url
-    if "/find/tt1234567?" in url:
+    if "/search/movie?" in url:
+        assert "query=La+cumbre" in url and "region=CL" in url
+        data = {
+            "results": [
+                {
+                    "id": 42,
+                    "title": "Cumbre",
+                    "release_date": "2024-03-01",
+                    "overview": "Una aventura",
+                }
+            ]
+        }
+    elif "/find/tt1234567?" in url:
         data = {"tv_results": [{"id": 321}]}
     elif "/tv/321/season/0?" in url:
         data = {
@@ -66,6 +78,22 @@ with tempfile.TemporaryDirectory() as temp, patch(
     try:
         os.chdir(temp)
         Path("data/assets").mkdir(parents=True)
+        with patch.dict(os.environ, LOCALE="es-CL", TMDB_TOKEN="test"), patch.object(
+            sys, "argv", ["metadata.py", "--search", "movie", "La cumbre"]
+        ), patch("sys.stdout", new_callable=io.StringIO) as output:
+            try:
+                runpy.run_path(str(script))
+            except SystemExit as end:
+                assert end.code == 0
+            assert json.loads(output.getvalue()) == [
+                {
+                    "id": 42,
+                    "title": "Cumbre",
+                    "year": "2024",
+                    "overview": "Una aventura",
+                }
+            ]
+        network.reset_mock()
         clip = Path("Historia.S00E02.webm")
         subprocess.run(
             [

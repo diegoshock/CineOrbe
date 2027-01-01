@@ -76,7 +76,7 @@ def test(pw):
             if dest := os.getenv("CAPTURE_DIR"):
                 page.mouse.move(5, 5)
                 page.wait_for_timeout(750)
-                page.screenshot(path=Path(dest) / (name + "-08.png"))
+                page.screenshot(path=Path(dest) / (name + "-09.png"))
 
         assert api.post(
             url + "/api/setup", data={"name": "Principal", "password": password}
@@ -108,6 +108,12 @@ def test(pw):
         )
         preview = url + "/api/preview/" + hidden["id"] + "/0"
         assert api.get(preview).body().startswith(bytes.fromhex("ffd8"))
+        item_url = url + "/api/items/" + film["id"]
+        assert api.post(item_url, data={"edits": {"age": "1"}}).status == 400
+        assert api.post(item_url, data={"edits": {"trailer": "bad"}}).status == 400
+        assert api.post(
+            url + "/api/items/" + hidden["id"], data={"edits": {"saga": "Horizontes"}}
+        ).ok
         page.reload()
         page.locator(".hero").wait_for()
         page.get_by_label("Pausar carrusel").click()
@@ -123,6 +129,35 @@ def test(pw):
         page.get_by_text("Más información").click()
         expect(page.locator(".sheet h2")).to_have_text("Cumbre")
         shot("ficha")
+        page.get_by_text("Editar ficha e imágenes").click()
+        page.get_by_text("Buscar en TMDB", exact=True).click()
+        expect(page.locator(".editor [role=status]")).to_contain_text("TMDB_TOKEN")
+        page.locator(".editor [name=saga]").fill("Horizontes")
+        page.locator(".editor [name=trailer]").fill("https://youtu.be/abcdefghijk")
+        page.locator(".editor [name=year]").fill("2024")
+        page.get_by_text("Guardar ficha").click()
+        expect(page.locator(".editor [role=status]")).to_have_text("Ficha guardada")
+        expect(page.locator(".trailer")).to_have_attribute(
+            "href", "https://www.youtube.com/watch?v=abcdefghijk"
+        )
+        art_url = url + "/api/art/" + film["id"] + "/poster"
+        page.get_by_label("Carátula", exact=True).set_input_files(
+            {
+                "name": "test.jpg",
+                "mimeType": "image/jpeg",
+                "buffer": api.get(preview).body(),
+            }
+        )
+        expect(page.get_by_text("Restaurar carátula")).to_be_visible()
+        assert api.get(art_url).ok
+        page.locator(".editor").evaluate("el=>el.scrollIntoView()")
+        shot("editor")
+        page.get_by_text("Restaurar carátula").click()
+        expect(page.locator(".editor [role=status]")).to_have_text(
+            "Imagen automática restaurada"
+        )
+        assert api.get(art_url).status == 404
+        page.get_by_text("Editar ficha e imágenes").click()
         page.get_by_label("Favorito", exact=True).click()
         expect(page.get_by_label("Favorito", exact=True)).to_have_attribute(
             "aria-pressed", "true"
@@ -148,6 +183,8 @@ def test(pw):
         shot("movil")
         assert page.locator(".sheet").evaluate("d=>d.scrollWidth<=d.clientWidth")
         page.get_by_label("Cerrar ficha").click()
+        page.locator(".sagas button").click()
+        expect(page.locator(".grid button")).to_have_count(2)
         page.get_by_label("Salir", exact=True).click()
         page.locator(".person").first.wait_for()
         page.set_viewport_size({"width": 1360, "height": 890})
@@ -156,6 +193,14 @@ def test(pw):
         page.locator("input[name=password]").fill(password)
         page.get_by_text("Entrar", exact=True).click()
         page.get_by_label("Buscar", exact=True).click()
+        assert api.post(item_url, data={"edits": {}}).status == 403
+        assert api.post(art_url, data=b"").status == 403
+        assert (
+            api.post(
+                url + "/api/candidates/" + film["id"], data={"query": "Test"}
+            ).status
+            == 403
+        )
         assert api.get(preview).status in (403, 404)
         box.fill("Luz Austral")
         expect(page.get_by_text("Sin resultados")).to_be_visible()

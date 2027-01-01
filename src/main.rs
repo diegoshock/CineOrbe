@@ -1,5 +1,6 @@
 mod accounts;
 mod catalog;
+mod editor;
 mod engine;
 mod ops;
 use accounts::User;
@@ -311,6 +312,11 @@ COMMIT;",
             get(accounts::settings).post(accounts::save_settings),
         )
         .route("/api/libraries", post(catalog::configure))
+        .route("/api/candidates/{id}", post(editor::candidates))
+        .route(
+            "/api/art/{id}/{slot}",
+            get(editor::art).post(editor::replace_art),
+        )
         .route("/api/items/{id}", post(catalog::item))
         .route("/api/favorites/{id}", post(catalog::favorite))
         .route("/api/operations", get(ops::dashboard).post(ops::command))

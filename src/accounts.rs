@@ -333,7 +333,7 @@ pub async fn save_settings(
         return Err(BAD);
     }
     let options = json!({"avatar":avatar,"color":color,"tv":data["tv"]==true,"autoplay":data["autoplay"]!=false,
-    "hidden":(["hero","continue","recent","recommend","trends","premieres"].into_iter().filter(|k|data["hidden"].as_array().is_some_and(|a|a.iter().any(|v|v==*k))).collect::<Vec<_>>())});
+    "hidden":(["hero","continue","recent","sagas","recommend","trends","premieres"].into_iter().filter(|k|data["hidden"].as_array().is_some_and(|a|a.iter().any(|v|v==*k))).collect::<Vec<_>>())});
     db()?
         .execute(
             "INSERT OR REPLACE INTO preferences VALUES(?,?,?)",

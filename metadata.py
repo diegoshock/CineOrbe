@@ -10,6 +10,53 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import hashlib
+import time
+
+locale = os.getenv("LOCALE", "es-ES")
+token = os.getenv("TMDB_TOKEN")
+
+
+def api(path, **params):
+    url = (
+        "https://api.themoviedb.org/3/"
+        + path
+        + "?"
+        + urllib.parse.urlencode(dict(language=locale, **params))
+    )
+    cache = Path("data/assets") / (
+        "tmdb-" + hashlib.sha256(url.encode()).hexdigest() + ".cache"
+    )
+    if cache.is_file() and time.time() - cache.stat().st_mtime < 86400:
+        return json.loads(cache.read_bytes())
+    request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+    with urllib.request.urlopen(request, timeout=8) as response:
+        data = response.read(8000000)
+    result = json.loads(data)
+    if not searching:
+        save(cache, data)
+    return result
+
+
+searching = sys.argv[1] == "--search"
+if searching:
+    category, query = sys.argv[2:]
+    results = api("search/" + category, query=query, region=locale[-2:])["results"]
+    print(
+        json.dumps(
+            [
+                dict(
+                    id=int(v["id"]),
+                    title=v.get("title") or v.get("name"),
+                    year=(v.get("release_date") or v.get("first_air_date") or "")[:4],
+                    overview=(v.get("overview") or "")[:200],
+                )
+                for v in results[:8]
+            ]
+        )
+    )
+    sys.exit(0)
+
 key, source = sys.argv[1:]
 base = Path("data/assets") / key
 video = Path(source)
@@ -130,8 +177,6 @@ for dest, candidates in [
             art[dest] = candidate.read_bytes()
             break
 
-import hashlib
-import time
 
 size = video.stat().st_size
 with video.open("rb") as f:
@@ -195,28 +240,6 @@ external = manual or (
     "tmdb:" + tmdb if tmdb else imdb or (match[1].lower() if match else "")
 )
 meta["identity"] = external if re.fullmatch(r"tmdb[-: ]\d+|tt\d+", external) else None
-locale = os.getenv("LOCALE", "es-ES")
-token = os.getenv("TMDB_TOKEN")
-
-
-def api(path, **params):
-    url = (
-        "https://api.themoviedb.org/3/"
-        + path
-        + "?"
-        + urllib.parse.urlencode(dict(language=locale, **params))
-    )
-    cache = base.parent / (
-        "tmdb-" + hashlib.sha256(url.encode()).hexdigest() + ".cache"
-    )
-    if cache.is_file() and time.time() - cache.stat().st_mtime < 86400:
-        return json.loads(cache.read_bytes())
-    request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
-    with urllib.request.urlopen(request, timeout=8) as response:
-        data = response.read(8000000)
-    result = json.loads(data)
-    save(cache, data)
-    return result
 
 
 def image(dest, path, size):

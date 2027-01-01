@@ -4,7 +4,7 @@
   --red: #dc143c;
   --bg: #09090e;
   --gap: 5vw;
-  --glass: rgb(104 104 123 / 20%);
+  --glass: rgb(104 104 123 / 10%);
   --border: 1px solid #ffffff24;
 }
 * {
@@ -1727,9 +1727,9 @@ nav,
   border: 1px solid #ffffff38;
   border-bottom-color: #ffffff24;
   box-shadow: var(--rim);
-  -webkit-backdrop-filter: blur(24px) saturate(165%) brightness(0.78);
-  backdrop-filter: blur(24px) saturate(165%) brightness(0.78);
-  text-shadow: 0 1px 4px #0006;
+  -webkit-backdrop-filter: blur(14px) saturate(165%) brightness(0.83);
+  backdrop-filter: blur(14px) saturate(165%) brightness(0.83);
+  text-shadow: 0 1px 4px #000a;
 }
 .signin,
 .prefs,
@@ -1786,7 +1786,7 @@ nav button:hover,
     bottom: calc(15px + env(safe-area-inset-bottom));
     height: 66px;
     border-radius: 40px;
-    background-color: #18182163;
+    background-color: #1818212e;
     z-index: 6;
   }
   header nav {
@@ -1895,10 +1895,138 @@ nav button:hover,
   left: 1%;
   right: 1%;
   transition: opacity 0.3s;
-  background-color: #10101a66;
+  background-color: #10101a40;
 }
 .cinema:fullscreen
   .transport.idle:not(:has(.skip, .upNext, .preview, [role="status"])) {
   opacity: 0;
   pointer-events: none;
+}
+.heroLogo {
+  display: block;
+  max-width: min(420px, 75vw);
+  max-height: 155px;
+  filter: drop-shadow(0 2px 12px #0007);
+}
+.sheet .trailer {
+  border: var(--border);
+  background: var(--frost);
+  box-shadow: var(--rim);
+  border-radius: 30px;
+  text-decoration: none;
+  padding: 13px 18px;
+}
+.editor fieldset,
+.sagas button {
+  border: var(--border);
+  background: var(--frost);
+  border-radius: 20px;
+  padding: 16px;
+  min-width: 0;
+  margin: 16px 0;
+}
+.editor legend {
+  font-weight: 600;
+  padding-inline: 6px;
+}
+.editor .localFields,
+.artwork {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr));
+  gap: 14px;
+}
+.editor label,
+.artwork > div,
+.sheet .hit {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  align-content: start;
+}
+.editor .hit {
+  text-align: left;
+  justify-content: start;
+  width: 100%;
+  padding: 14px 18px;
+  margin-top: 10px;
+  border-radius: 18px;
+}
+.editor input,
+.editor textarea {
+  width: 100%;
+  min-width: 0;
+}
+.editor textarea {
+  font: inherit;
+  resize: vertical;
+  color: white;
+  background: #ffffff16;
+  padding: 12px;
+  border: var(--border);
+  border-radius: 14px;
+}
+.localFields label:has(textarea),
+.localFields button {
+  grid-column: 1/-1;
+}
+.artwork img {
+  width: 100%;
+  height: 150px;
+  object-fit: contain;
+  background: #0003;
+  border-radius: 14px;
+}
+.editor textarea::placeholder {
+  color: #d0d0d7;
+}
+.editor [role="status"]:not(:empty) {
+  pointer-events: none;
+  position: sticky;
+  bottom: 12px;
+  background: #17171df5;
+  padding: 14px;
+  border: var(--border);
+  border-radius: 16px;
+}
+.sagas {
+  display: flex;
+  overflow-x: auto;
+  gap: 16px;
+  padding: 5px;
+}
+.sagas button {
+  display: grid;
+  justify-items: start;
+  justify-content: start;
+  flex: 0 0 min(270px, 78vw);
+  overflow-wrap: anywhere;
+  margin: 0;
+  box-shadow: var(--rim);
+  color: #ccc;
+}
+.sagas b {
+  color: white;
+  font-size: 20px;
+}
+.sagas span {
+  display: flex;
+  padding-left: 20px;
+}
+.sagas img {
+  height: 122px;
+  width: 84px;
+  object-fit: cover;
+  border-radius: 10px;
+  box-shadow: 0 5px 14px #0007;
+  margin-left: -20px;
+  border: var(--border);
+}
+@supports not (
+  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+) {
+  header nav,
+  header .tools > button[aria-expanded],
+  .transport {
+    background: #16161bec;
+  }
 }

@@ -1,3 +1,4 @@
+import { Editor, Sagas, imageUrl } from "./editor";
 import {
   Credits,
   Suggestions,
@@ -41,6 +42,8 @@ export type Item = {
   lists: string[];
   trend: number;
   external?: string;
+  edits?: Record<string, string>;
+  art?: Record<string, string>;
   root: string;
   library: string;
   kind: string;
@@ -464,9 +467,9 @@ function details(i: Item) {
 }
 function artwork(item: Item) {
   return item.meta?.backdrop
-    ? "/assets-media/" + item.id + ".wide.jpg"
+    ? imageUrl(item, "wide")
     : item.poster
-      ? "/assets-media/" + item.id + ".jpg"
+      ? imageUrl(item, "poster")
       : "/hills.svg";
 }
 function Hero({
@@ -539,7 +542,17 @@ function Hero({
         aria-live={paused ? "polite" : "off"}
       >
         <small>Destacado · {item.library}</small>
-        <h1>{item.meta?.series || item.title}</h1>
+        <h1>
+          {item.meta?.logo ? (
+            <img
+              className="heroLogo"
+              src={imageUrl(item, "logo")}
+              alt={item.meta?.series || item.title}
+            />
+          ) : (
+            item.meta?.series || item.title
+          )}
+        </h1>
         <div className="facts">
           {[
             item.meta?.year,
@@ -728,7 +741,7 @@ function Shelf({
                   }
                   onError={(e) => (e.currentTarget.hidden = true)}
                   alt=""
-                  src={"/assets-media/" + i.id + ".jpg"}
+                  src={imageUrl(i, "poster")}
                 />
               )}
               <div className="coverTitle">
@@ -802,6 +815,7 @@ function TitleSheet({
           : "Guardado",
     );
     if (r?.ok) await update();
+    return !!r?.ok;
   }
   function watched(i: Item) {
     const seen = i.updated > 0 && !i.time;
@@ -867,11 +881,7 @@ function TitleSheet({
               .join(" · ")}
           </p>
           {m?.logo && (
-            <img
-              className="mark"
-              alt=""
-              src={"/assets-media/" + item.id + ".logo.png"}
-            />
+            <img className="mark" alt="" src={imageUrl(item, "logo")} />
           )}
           <p>{m?.showPlot || m?.overview}</p>
           {versions.length > 1 && (
@@ -909,6 +919,16 @@ function TitleSheet({
             >
               <Heart fill={item.favorite ? "var(--red)" : "none"} />
             </button>
+            {m?.trailer && (
+              <a
+                className="trailer"
+                target="_blank"
+                rel="noreferrer"
+                href={"https://www.youtube.com/watch?v=" + m.trailer}
+              >
+                Ver tráiler ↗
+              </a>
+            )}
           </div>
         </div>
         <Credits item={item} explore={explore} />
@@ -922,15 +942,8 @@ function TitleSheet({
               onSave={(d) => edit(item, d)}
             />
           )}
-          {m?.trailer && (
-            <a
-              className="trailer"
-              target="_blank"
-              rel="noreferrer"
-              href={"https://www.youtube.com/watch?v=" + m.trailer}
-            >
-              Ver tráiler ↗
-            </a>
+          {admin && !m?.music && item.kind !== "personal" && (
+            <Editor item={item} update={update} edit={edit} />
           )}
           <details>
             <summary>Mi lista y colecciones</summary>
@@ -983,7 +996,7 @@ function TitleSheet({
             )}
             {admin && !m?.music && item.kind !== "personal" && (
               <form
-                key={item.id}
+                key={item.id + (item.external || "")}
                 onSubmit={(e) => {
                   e.preventDefault();
                   edit(item, {
@@ -1479,6 +1492,15 @@ function Library({
                       select={(i) => inspect(i.id)}
                     />
                   )}
+                  {visible("sagas") && (
+                    <Sagas
+                      items={collapse(filtered)}
+                      open={(name) => {
+                        setCollection("Saga · " + name);
+                        window.scrollTo(0, 0);
+                      }}
+                    />
+                  )}
                   {visible("recommend") && (
                     <Shelf
                       rail
@@ -1536,7 +1558,7 @@ function Library({
                 </>
               ) : (
                 <Shelf
-                  label={searching ? "Resultados" : tabs[tab]}
+                  label={searching ? "Resultados" : collection || tabs[tab]}
                   group={tab === 2 || (searching && !query)}
                   entries={
                     searching && query
