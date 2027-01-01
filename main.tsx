@@ -1,3 +1,4 @@
+import { matchesLanguage, type Options } from "./experience";
 import { Filmography, Trailer } from "./discover";
 import { MusicLibrary, useMusic, CastButton } from "./music";
 import { Editor, Sagas, imageUrl, Review, VerifyCopy } from "./editor";
@@ -94,24 +95,26 @@ export type Item = {
   };
 };
 function Player({
-  autoplay,
+  preferences,
   item: i,
   next,
   playNext,
   close,
   profile,
 }: {
-  autoplay: boolean;
+  preferences: Options;
   next?: Item;
   playNext: () => void;
   profile: number;
-  item: Item;
+  item: Item & { marks?: number[] };
   close: () => void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const [audio, setAudio] = useState(0),
     [status, setStatus] = useState(""),
-    [url, setUrl] = useState("/media/" + i.id + "/video");
+    [url, setUrl] = useState(
+      preferences.audioLang ? "" : "/media/" + i.id + "/video",
+    );
   type Tracks = {
     markers: Markers;
     audio: string[];
@@ -119,8 +122,10 @@ function Player({
     copy: boolean;
   };
   const [tracks, setTracks] = useState<Tracks>();
-  const [subtitle, caption] = useState(i.subs ? "local" : "");
-  const [advance, setAdvance] = useState(autoplay);
+  const [subtitle, caption] = useState(
+    i.subs && !preferences.subLang ? "local" : "",
+  );
+  const [advance, setAdvance] = useState(preferences.autoplay);
   const [setting, quality] = useState("auto");
   const [resolution, setResolution] = useState(0);
   const mode = url.includes("-auto/")
@@ -135,8 +140,31 @@ function Player({
   useEffect(() => {
     fetch("/api/tracks/" + i.id)
       .then((r) => (r.ok ? r.json() : undefined))
-      .then(setTracks)
-      .catch(() => {});
+      .catch(() => undefined)
+      .then((info: Tracks | undefined) => {
+        if (stopped.current) return;
+        setTracks(info);
+        const sub = info?.subtitles.find((t) =>
+          matchesLanguage(
+            t.label.startsWith(i.filename.replace(/\.[^.]+$/, "") + ".")
+              ? t.label.slice(i.filename.lastIndexOf(".") + 1)
+              : t.label,
+            preferences.subLang,
+          ),
+        );
+        if (sub) caption(sub.key);
+        if (!preferences.audioLang) return;
+        const n =
+          info?.audio.findIndex((label) =>
+            matchesLanguage(label, preferences.audioLang),
+          ) ?? -1;
+        if (n > 0) {
+          setAudio(n);
+          const choice = info?.copy ? "copy" : "auto";
+          quality(choice);
+          convert(choice, n);
+        } else setUrl("/media/" + i.id + "/video");
+      });
   }, []);
   function report(stop = false) {
     const v = video.current;
@@ -178,10 +206,14 @@ function Player({
     },
     [],
   );
+  const lastSent = useRef(i.time);
   function save() {
     const v = video.current;
     if (v?.readyState && v.currentTime > 0) {
       resume.current = v.ended ? 0 : v.currentTime;
+      const position = resume.current;
+      if (position === lastSent.current) return;
+      lastSent.current = position;
       fetch("/api/progress/" + i.id + "?profile=" + profile, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -189,14 +221,19 @@ function Player({
         keepalive: true,
       })
         .then((r) => {
-          if (!r.ok)
-            setStatus("No se guardó el progreso. Comprueba tu sesión.");
+          if (!r.ok) throw Error();
         })
-        .catch(() => setStatus("Error al guardar el progreso"));
+        .catch(() => {
+          if (lastSent.current === position) {
+            lastSent.current = -1;
+            setStatus("No se guardó el progreso. Comprueba tu sesión.");
+          }
+        });
     }
   }
   useEffect(() => {
     const v = video.current!;
+    if (!url) return;
     let h: Hls | undefined;
     if (url.endsWith("m3u8") && Hls.isSupported()) {
       h = new Hls({ startPosition: resume.current });
@@ -217,14 +254,14 @@ function Player({
       h?.destroy();
     };
   }, [url]);
-  async function convert(choice = setting) {
+  async function convert(choice = setting, track = audio) {
     const height = Number(choice) || 0;
     const mode = choice === "copy" || choice === "auto" ? choice : "fixed";
     video.current?.pause();
     save();
     setStatus("Preparando los primeros segundos…");
     try {
-      const r = await fetch("/api/convert/" + i.id + "/" + audio, {
+      const r = await fetch("/api/convert/" + i.id + "/" + track, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ height, mode }),
@@ -260,6 +297,10 @@ function Player({
       setUrl(manifest);
       setStatus("");
     } catch (e) {
+      if (!url) {
+        setAudio(0);
+        setUrl("/media/" + i.id + "/video");
+      }
       setStatus(String(e));
     }
   }
@@ -273,13 +314,23 @@ function Player({
       >
         ← Biblioteca
       </button>
-      <h2>{i.title}</h2>
+      <div className="nowPlaying">
+        <small>{i.meta?.series || "En reproducción"}</small>
+        <h2>{i.title}</h2>
+      </div>
       <div
         className="theater"
         style={{ "--still": "url(" + artwork(i) + ")" } as React.CSSProperties}
       >
         <video
           ref={video}
+          style={
+            {
+              "--cue-color": preferences.yellow ? "#ffe35c" : "white",
+              "--cue-bg": preferences.solid ? "black" : "#0009",
+              "--cue-size": preferences.cueSize + "%",
+            } as React.CSSProperties
+          }
           autoPlay
           playsInline
           onLoadedMetadata={() => {
@@ -333,6 +384,7 @@ function Player({
           )}
         </video>
         <Transport
+          initialMarks={i.marks || []}
           video={video}
           previewId={i.meta?.music ? undefined : i.id}
           upcoming={next && advance ? next.title : undefined}
@@ -1329,14 +1381,26 @@ function Library({
   ).slice(0, 16);
   const sequence = current ? episodes(current, all) : [];
   const next = sequence[sequence.findIndex((i) => i.id === current?.id) + 1];
-  function play(i: Item) {
+  const opening = useRef(0);
+  async function play(i: Item) {
+    const requestId = ++opening.current;
     inspect("");
     if (i.meta?.music) {
       music.start([i]);
       return;
     }
     music.pause();
-    C(i);
+    let selected = i;
+    try {
+      const r = await fetch("/api/progress/" + i.id + "?profile=" + profile, {
+        cache: "no-store",
+      });
+      if (r.ok) selected = { ...i, ...(await r.json()) };
+    } catch {
+      /* Keep the latest catalog position if the server cannot be reached. */
+    }
+    if (requestId !== opening.current) return;
+    C(selected);
     window.scrollTo(0, 0);
   }
   async function favorite(i: Item) {
@@ -1499,7 +1563,7 @@ function Library({
         (current ? (
           <div className="cinema">
             <Player
-              autoplay={options.autoplay}
+              preferences={options}
               key={current.id}
               next={next}
               playNext={() => {
@@ -1508,6 +1572,7 @@ function Library({
               item={current}
               profile={profile}
               close={() => {
+                opening.current++;
                 C(undefined);
                 setTimeout(refresh, 300);
               }}

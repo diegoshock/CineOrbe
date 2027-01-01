@@ -56,8 +56,29 @@ const defaults = {
   hidden: [] as string[],
   tv: false,
   autoplay: true,
+  audioLang: "",
+  subLang: "",
+  cueSize: 100,
+  yellow: false,
+  solid: false,
 };
-type Options = typeof defaults;
+export type Options = typeof defaults;
+const languages = {
+  es: ["Español", "spa"],
+  en: ["Inglés", "eng"],
+  pt: ["Portugués", "por"],
+  fr: ["Francés", "fre", "fra"],
+  it: ["Italiano", "ita"],
+  de: ["Alemán", "ger", "deu"],
+  ja: ["Japonés", "jpn"],
+  ko: ["Coreano", "kor"],
+};
+export function matchesLanguage(label: string, code: string) {
+  const names = languages[code as keyof typeof languages];
+  if (!names) return false;
+  const parts = label.toLowerCase().split(/[. _·()[\]\-]+/u);
+  return [code, ...names.slice(1)].some((v) => parts.includes(v));
+}
 export function usePreferences() {
   const [options, set] = useState(defaults);
   const [ready, loaded] = useState(false);
@@ -315,6 +336,68 @@ function Preferences({
             ? "Abre Cineorbe por HTTPS para instalarlo. Puedes seguir usando la web por HTTP."
             : "En Safari usa Compartir → Añadir a pantalla de inicio. En Chrome abre el menú y elige Instalar aplicación si está disponible."}
         </p>
+        <h3>Idiomas y subtítulos</h3>
+        <div className="cuePanel">
+          {(["audioLang", "subLang"] as const).map((k) => (
+            <label key={k}>
+              {k === "audioLang" ? "Audio preferido" : "Subtítulos preferidos"}
+              <select
+                value={form[k]}
+                onChange={(e) => patch({ [k]: e.target.value })}
+              >
+                <option value="">
+                  {k === "audioLang" ? "Original" : "WebVTT local si existe"}
+                </option>
+                {k === "subLang" && <option value="off">Desactivados</option>}
+                {Object.entries(languages).map(([id, [label]]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+          <label>
+            Tamaño de subtítulos
+            <select
+              value={form.cueSize}
+              onChange={(e) => patch({ cueSize: Number(e.target.value) })}
+            >
+              {[80, 100, 125, 150].map((n) => (
+                <option key={n} value={n}>
+                  {n} %
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={form.yellow}
+              onChange={(e) => patch({ yellow: e.target.checked })}
+            />
+            Texto amarillo
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={form.solid}
+              onChange={(e) => patch({ solid: e.target.checked })}
+            />
+            Fondo negro opaco
+          </label>
+          <div className="cueExample">
+            <span
+              style={{
+                fontSize: form.cueSize + "%",
+                color: form.yellow ? "#ffe35c" : "white",
+                background: form.solid ? "black" : "#0007",
+              }}
+            >
+              Así se verán los subtítulos.
+            </span>
+          </div>
+        </div>
         <h3>Reproducción y pantalla</h3>
         <label>
           <input
@@ -443,6 +526,7 @@ function clock(time: number) {
 export function Transport({
   video,
   previewId,
+  initialMarks,
   upcoming,
   cancel,
   playNext,
@@ -450,6 +534,7 @@ export function Transport({
   duration,
 }: {
   previewId?: string;
+  initialMarks: number[];
   upcoming?: string;
   cancel: () => void;
   playNext: () => void;
@@ -457,6 +542,29 @@ export function Transport({
   markers: Markers;
   duration: number;
 }) {
+  const [marks, replaceMarks] = useState(initialMarks);
+  const [expanded, expand] = useState(false);
+  const [saving, setSaving] = useState(false);
+  async function changeMark(second: number, remove: boolean) {
+    if (saving || !previewId) return;
+    setSaving(true);
+    try {
+      const r = await fetch("/api/bookmarks/" + previewId, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ second, remove }),
+      });
+      if (!r.ok) throw Error();
+      replaceMarks((await r.json()).marks);
+      E("");
+    } catch {
+      E(
+        "No se pudo actualizar el marcador. Comprueba tu conexión o vuelve a abrir el vídeo.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
   const [idle, rest] = useState(false);
   useEffect(() => {
     let timer: number;
@@ -520,6 +628,14 @@ export function Transport({
         e.preventDefault();
         toggle();
       }
+      if (["MediaTrackNext", "MediaTrackPrevious"].includes(e.key)) {
+        e.preventDefault();
+        const mark =
+          e.key === "MediaTrackNext"
+            ? marks.find((n) => n > v.currentTime + 0.5)
+            : [...marks].reverse().find((n) => n < v.currentTime - 0.5);
+        if (mark != null) seek(mark);
+      }
       if (e.key === "MediaPlay")
         v.play().catch(() => E("No se pudo iniciar el vídeo"));
       if (e.key === "MediaPause") v.pause();
@@ -531,7 +647,10 @@ export function Transport({
       if (v.paused) v.play().catch(() => E("No se pudo iniciar el vídeo"));
       else v.pause();
     }
-    if (document.body.classList.contains("tv"))
+    if (
+      document.body.classList.contains("tv") &&
+      !v.parentElement?.contains(document.activeElement)
+    )
       v.parentElement
         ?.querySelector<HTMLButtonElement>(".transport > div button")
         ?.focus();
@@ -542,7 +661,7 @@ export function Transport({
       v.removeEventListener("click", toggle);
       window.removeEventListener("keydown", keys);
     };
-  }, [duration]);
+  }, [duration, marks]);
   const v = () => video.current!;
   const seek = (n: number) => {
     const el = v();
@@ -574,7 +693,9 @@ export function Transport({
     return range && time >= range[0] && time < range[1];
   });
   return (
-    <div className={idle && !paused ? "transport idle" : "transport"}>
+    <div
+      className={idle && !paused && !expanded ? "transport idle" : "transport"}
+    >
       {upcoming &&
         remaining > 0 &&
         remaining <= 10 &&
@@ -737,6 +858,44 @@ export function Transport({
           <Maximize />
         </button>
       </div>
+      {previewId && (
+        <section className="marks">
+          <button aria-expanded={expanded} onClick={() => expand(!expanded)}>
+            Marcadores · {marks.length}
+          </button>
+          {expanded && (
+            <>
+              <button
+                disabled={
+                  saving ||
+                  marks.length >= 100 ||
+                  marks.includes(Math.floor(time))
+                }
+                onClick={() => changeMark(Math.floor(v().currentTime), false)}
+              >
+                Guardar posición
+              </button>
+              {marks.map((n) => (
+                <span key={n}>
+                  <button
+                    onClick={() => seek(n)}
+                    aria-label={"Ir a " + clock(n)}
+                  >
+                    {clock(n)}
+                  </button>
+                  <button
+                    disabled={saving}
+                    aria-label={"Eliminar marcador " + clock(n)}
+                    onClick={() => changeMark(n, true)}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </>
+          )}
+        </section>
+      )}
       {error && <span role="status">{error}</span>}
     </div>
   );

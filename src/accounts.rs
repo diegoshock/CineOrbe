@@ -354,7 +354,22 @@ pub async fn save_settings(
             order.push(row);
         }
     }
-    let options = json!({"order":order,"avatar":avatar,"color":color,"tv":data["tv"]==true,"autoplay":data["autoplay"]!=false,
+    let language = |key: &str| {
+        data[key]
+            .as_str()
+            .filter(|s| matches!(*s, "es" | "en" | "fr" | "pt" | "de" | "it" | "ja" | "ko"))
+            .unwrap_or("")
+    };
+    let sub = if data["subLang"] == "off" {
+        "off"
+    } else {
+        language("subLang")
+    };
+    let size = data["cueSize"]
+        .as_u64()
+        .filter(|n| matches!(n, 80 | 100 | 125 | 150))
+        .unwrap_or(100);
+    let options = json!({"audioLang":language("audioLang"),"subLang":sub,"cueSize":size,"yellow":data["yellow"]==true,"solid":data["solid"]==true,"order":order,"avatar":avatar,"color":color,"tv":data["tv"]==true,"autoplay":data["autoplay"]!=false,
     "hidden":(std::iter::once("hero").chain(rows).filter(|k|data["hidden"].as_array().is_some_and(|a|a.iter().any(|v|v==*k))).collect::<Vec<_>>())});
     db()?
         .execute(

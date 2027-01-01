@@ -50,6 +50,12 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as playwright:
         page.locator("summary",has_text="Pruebas").wait_for()
         page.get_by_label("Cerrar panel").click()
         page.get_by_label("Personalizar",exact=True).click()
+        page.get_by_role("combobox",name="Tamaño de subtítulos").select_option("125")
+        page.get_by_label("Texto amarillo").check()
+        if dest:=os.getenv("CAPTURE_DIR"):
+            page.locator(".cuePanel").evaluate("el=>el.scrollIntoView({block:'center'})")
+            page.wait_for_timeout(650)
+            page.screenshot(path=Path(dest)/"subtitulos-16.png")
         page.get_by_label("Avatar 4",exact=True).click()
         page.get_by_label("Violeta",exact=True).click()
         page.get_by_label("Destacado",exact=True).uncheck()
@@ -62,6 +68,7 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as playwright:
         page.locator(".grid button").first.wait_for()
         assert page.locator(".hero").count()==0
         page.get_by_label("Personalizar",exact=True).click()
+        expect(page.get_by_label("Texto amarillo")).to_be_checked()
         expect(page.get_by_label("Subir Recién añadidos")).to_be_disabled()
         page.evaluate("window.dispatchEvent(new KeyboardEvent('keydown',{key:'BrowserBack'}))")
         expect(page.locator(".prefs")).not_to_be_visible()
@@ -112,6 +119,9 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as playwright:
         page.locator(".grid button").first.click()
         expect(page.locator(".sheet h2")).to_have_text("Demo", timeout=45000)
         page.get_by_label("Cerrar ficha").click()
+        base="http://127.0.0.1:8080/api/"
+        item=page.request.get(base+"library").json()[0]["id"]
+        assert page.request.post(base+"bookmarks/"+item,data={"second":5,"remove":False}).ok
         for account in ["2", "1"]:
             page.get_by_label("Salir", exact=True).click()
             page.locator(".person").filter(has=page.locator(f'input[value="{account}"]')).click()
@@ -122,6 +132,8 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as playwright:
             page.locator(".grid button").first.wait_for()
             page.reload()
             page.get_by_text("Continuar viendo").click()
+            state=page.request.get(base+"progress/"+item)
+            assert state.ok and state.json()["marks"]==([] if account=="2" else [5])
             if account == "2":
                 expect(page.get_by_text("Sin resultados")).to_be_visible()
                 expect(page.get_by_label("Administración")).to_have_count(0)

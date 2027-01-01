@@ -138,6 +138,60 @@ async fn library(
         .await
         .map_err(|_| FAIL)?
 }
+fn playback_state(c: &Connection, profile: i64, id: &str) -> Result<Json<Value>, Error> {
+    let time = c
+        .query_row(
+            "SELECT coalesce(time,0) FROM playback WHERE profile=? AND id=?",
+            rusqlite::params![profile, id],
+            |r| r.get::<_, f64>(0),
+        )
+        .optional()
+        .map_err(|_| FAIL)?
+        .unwrap_or_default();
+    let mut q = c
+        .prepare("SELECT second FROM bookmarks WHERE profile=? AND id=? ORDER BY second")
+        .map_err(|_| FAIL)?;
+    let marks = q
+        .query_map(rusqlite::params![profile, id], |r| r.get::<_, u64>(0))
+        .map_err(|_| FAIL)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| FAIL)?;
+    Ok(Json(json!({"time":time,"marks":marks})))
+}
+async fn resume(
+    Extension(u): Extension<User>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, Error> {
+    find(&u, &id)?;
+    playback_state(&db()?, u.id, &id)
+}
+async fn bookmark(
+    Extension(u): Extension<User>,
+    Path(id): Path<String>,
+    Json(data): Json<Value>,
+) -> Result<Json<Value>, Error> {
+    find(&u, &id)?;
+    let second = data["second"]
+        .as_u64()
+        .filter(|s| *s <= 604800)
+        .ok_or(BAD)?;
+    let c = db()?;
+    let sql = match data["remove"].as_bool().ok_or(BAD)? {
+        true => "DELETE FROM bookmarks WHERE profile=?1 AND id=?2 AND second=?3",
+        false => {
+            "INSERT OR IGNORE INTO bookmarks SELECT ?1,?2,?3 WHERE (SELECT count(*) FROM bookmarks WHERE profile=?1 AND id=?2)<100"
+        }
+    };
+    if c.execute(sql, rusqlite::params![u.id, id, second])
+        .map_err(|_| FAIL)?
+        == 0
+        && data["remove"] == false
+    {
+        return Err(StatusCode::CONFLICT);
+    }
+    playback_state(&c, u.id, &id)
+}
+
 async fn progress(
     Path(id): Path<String>,
     Extension(u): Extension<User>,
@@ -334,6 +388,7 @@ async fn main() {
             "BEGIN IMMEDIATE;
 CREATE TABLE IF NOT EXISTS profiles(id INTEGER PRIMARY KEY,name TEXT UNIQUE COLLATE NOCASE NOT NULL);
 INSERT OR IGNORE INTO profiles VALUES(1,'Principal');
+CREATE TABLE IF NOT EXISTS bookmarks(profile INTEGER NOT NULL,id TEXT NOT NULL,second INTEGER NOT NULL,PRIMARY KEY(profile,id,second));
 CREATE TABLE IF NOT EXISTS playback(profile INTEGER NOT NULL,id TEXT NOT NULL,time REAL,updated INTEGER,PRIMARY KEY(profile,id));
 CREATE TABLE IF NOT EXISTS progress(id TEXT PRIMARY KEY,time REAL,updated INTEGER);
 INSERT OR IGNORE INTO playback SELECT 1,id,time,updated FROM progress;
@@ -367,7 +422,8 @@ COMMIT;",
         .route("/api/upload/{name}", post(upload))
         .route("/api/scan", post(rescan))
         .route("/api/library", get(library))
-        .route("/api/progress/{id}", post(progress))
+        .route("/api/progress/{id}", get(resume).post(progress))
+        .route("/api/bookmarks/{id}", post(bookmark))
         .route("/api/convert/{id}/{audio}", post(engine::convert))
         .route("/api/preview/{id}/{second}", get(engine::preview))
         .route("/api/tracks/{id}", get(engine::tracks))
