@@ -1,1 +1,4 @@
-{"name":"Cineorbe","short_name":"Cineorbe","start_url":"/","display":"standalone","theme_color":"#0a090e","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml"}]}
+{
+"name":"Cineorbe","short_name":"Cineorbe","lang":"es","start_url":"/","scope":"/","display":"standalone","theme_color":"#0a090e","background_color":"#0a090e",
+"icons":[{"src":"/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"/icon-512.png","sizes":"512x512","type":"image/png"}]
+}

@@ -34,13 +34,13 @@ export function Avatar({ n }: { n: number }) {
   return <Icon aria-hidden size={24} />;
 }
 const sections = {
-  hero: "Destacado",
   continue: "Seguir reproduciendo",
   recent: "Recién añadidos",
   sagas: "Sagas",
   recommend: "Para ti",
   trends: "Tendencias",
   premieres: "Estrenos recientes",
+  libraries: "Bibliotecas",
 };
 function ink(hex: string) {
   const [r, g, b] = [1, 3, 5].map((i) => {
@@ -50,6 +50,7 @@ function ink(hex: string) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff";
 }
 const defaults = {
+  order: Object.keys(sections) as (keyof typeof sections)[],
   avatar: 0,
   color: "#dc143c",
   hidden: [] as string[],
@@ -84,14 +85,36 @@ export function usePreferences() {
   }, [options]);
   useEffect(() => {
     if (!options.tv) return;
+    const home = document.querySelector<HTMLButtonElement>(
+      'nav[aria-label="Biblioteca"] button',
+    );
+    if (document.activeElement === document.body) home?.focus();
     function navigate(e: KeyboardEvent) {
       const active = document.activeElement as HTMLElement;
       const dialog = document.querySelector(
         "dialog[open]",
       ) as HTMLDialogElement | null;
       const root = document.fullscreenElement || dialog || document;
-      if (e.key === "Escape" && !dialog && !document.fullscreenElement) {
-        document.querySelector<HTMLButtonElement>(".player > button")?.click();
+      if (e.defaultPrevented) return;
+      if (
+        ["Escape", "BrowserBack", "GoBack", "Backspace"].includes(e.key) ||
+        [10009, 461].includes(e.keyCode)
+      ) {
+        if (
+          e.key === "Backspace" &&
+          active.matches("input,textarea,[contenteditable]")
+        )
+          return;
+        e.preventDefault();
+        const closePlayer =
+          document.querySelector<HTMLButtonElement>(".player > button");
+        if (document.fullscreenElement) void document.exitFullscreen();
+        else if (dialog) dialog.close();
+        else if (closePlayer) closePlayer.click();
+        else {
+          home?.click();
+          home?.focus();
+        }
         return;
       }
       if (
@@ -236,24 +259,62 @@ function Preferences({
           />
         </div>
         <h3>Inicio</h3>
-        <div className="checks">
-          {Object.entries(sections).map(([key, name]) => (
-            <label key={key}>
-              <input
-                type="checkbox"
-                checked={!form.hidden.includes(key)}
-                onChange={(e) =>
-                  patch({
-                    hidden: e.target.checked
-                      ? form.hidden.filter((k) => k !== key)
-                      : [...form.hidden, key],
-                  })
-                }
-              />
-              {name}
-            </label>
-          ))}
+        <div className="homeOrder">
+          {(["hero", ...form.order] as const).map((key, i) => {
+            const name = key === "hero" ? "Destacado" : sections[key];
+            function move(delta: number) {
+              const order = [...form.order];
+              const n = i - 1;
+              [order[n], order[n + delta]] = [order[n + delta], order[n]];
+              patch({ order });
+            }
+            return (
+              <div key={key}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={!form.hidden.includes(key)}
+                    onChange={(e) =>
+                      patch({
+                        hidden: e.target.checked
+                          ? form.hidden.filter((k) => k !== key)
+                          : [...form.hidden, key],
+                      })
+                    }
+                  />
+                  {name}
+                </label>
+                {i > 0 && (
+                  <>
+                    <button
+                      aria-label={"Subir " + name}
+                      disabled={i === 1}
+                      onClick={() => move(-1)}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      aria-label={"Bajar " + name}
+                      disabled={i === form.order.length}
+                      onClick={() => move(1)}
+                    >
+                      ↓
+                    </button>
+                  </>
+                )}
+              </div>
+            );
+          })}
         </div>
+        <button onClick={() => patch({ order: defaults.order, hidden: [] })}>
+          Restaurar inicio
+        </button>
+        <h3>Instalar Cineorbe</h3>
+        <p>
+          {!window.isSecureContext
+            ? "Abre Cineorbe por HTTPS para instalarlo. Puedes seguir usando la web por HTTP."
+            : "En Safari usa Compartir → Añadir a pantalla de inicio. En Chrome abre el menú y elige Instalar aplicación si está disponible."}
+        </p>
         <h3>Reproducción y pantalla</h3>
         <label>
           <input

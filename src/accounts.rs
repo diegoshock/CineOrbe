@@ -332,8 +332,30 @@ pub async fn save_settings(
     {
         return Err(BAD);
     }
-    let options = json!({"avatar":avatar,"color":color,"tv":data["tv"]==true,"autoplay":data["autoplay"]!=false,
-    "hidden":(["hero","continue","recent","sagas","recommend","trends","premieres"].into_iter().filter(|k|data["hidden"].as_array().is_some_and(|a|a.iter().any(|v|v==*k))).collect::<Vec<_>>())});
+    let rows = [
+        "continue",
+        "recent",
+        "sagas",
+        "recommend",
+        "trends",
+        "premieres",
+        "libraries",
+    ];
+    let mut order = Vec::new();
+    if let Some(requested) = data["order"].as_array() {
+        for row in requested.iter().filter_map(Value::as_str) {
+            if rows.contains(&row) && !order.contains(&row) {
+                order.push(row);
+            }
+        }
+    }
+    for row in rows {
+        if !order.contains(&row) {
+            order.push(row);
+        }
+    }
+    let options = json!({"order":order,"avatar":avatar,"color":color,"tv":data["tv"]==true,"autoplay":data["autoplay"]!=false,
+    "hidden":(std::iter::once("hero").chain(rows).filter(|k|data["hidden"].as_array().is_some_and(|a|a.iter().any(|v|v==*k))).collect::<Vec<_>>())});
     db()?
         .execute(
             "INSERT OR REPLACE INTO preferences VALUES(?,?,?)",

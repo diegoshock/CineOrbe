@@ -53,6 +53,7 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as playwright:
         page.get_by_label("Avatar 4",exact=True).click()
         page.get_by_label("Violeta",exact=True).click()
         page.get_by_label("Destacado",exact=True).uncheck()
+        page.get_by_label("Subir Recién añadidos").click()
         page.get_by_label("Modo TV",exact=False).check()
         page.get_by_text("Guardar preferencias",exact=True).click()
         page.wait_for_selector("body.tv")
@@ -60,6 +61,10 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as playwright:
         page.wait_for_selector("body.tv")
         page.locator(".grid button").first.wait_for()
         assert page.locator(".hero").count()==0
+        page.get_by_label("Personalizar",exact=True).click()
+        expect(page.get_by_label("Subir Recién añadidos")).to_be_disabled()
+        page.evaluate("window.dispatchEvent(new KeyboardEvent('keydown',{key:'BrowserBack'}))")
+        expect(page.locator(".prefs")).not_to_be_visible()
         assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--red').trim()")=="#8647de"
         page.get_by_role("button",name="Inicio",exact=True).focus()
         page.keyboard.press("ArrowRight")
@@ -122,6 +127,11 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as playwright:
                 expect(page.get_by_label("Administración")).to_have_count(0)
             else:
                 page.locator(".grid progress").wait_for()
+        page.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        page.context.set_offline(True)
+        page.reload()
+        expect(page.get_by_text("Reintentar")).to_be_visible()
+        assert page.evaluate("caches.keys()") == []
         browser.close()
     finally:
         server.terminate()

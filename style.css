@@ -2320,3 +2320,48 @@ main:has(.musicDock:not([hidden])) {
     display: none;
   }
 }
+.homeOrder > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 0;
+  border-bottom: 1px solid #ffffff20;
+}
+.homeOrder label {
+  flex: 1;
+  min-width: 0;
+}
+.homeOrder button {
+  height: 44px;
+  width: 44px;
+  padding: 0;
+  font-size: 21px;
+  background: #ffffff14;
+  border: 1px solid #ffffff30;
+}
+.homeOrder button:disabled {
+  opacity: 0.3;
+}
+.homeOrder {
+  margin-bottom: 16px;
+}
+@media (max-width: 600px) {
+  .prefs {
+    max-height: calc(
+      96dvh - env(safe-area-inset-bottom) - env(safe-area-inset-top)
+    );
+    overscroll-behavior: contain;
+  }
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  nav[aria-label="Biblioteca"] {
+    scroll-snap-type: x proximity;
+  }
+  nav[aria-label="Biblioteca"] button {
+    scroll-snap-align: center;
+    min-height: 44px;
+  }
+}

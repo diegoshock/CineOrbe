@@ -1567,86 +1567,97 @@ function Library({
                 />
               ) : featured ? (
                 <>
-                  {visible("continue") && (
-                    <Shelf
-                      rail
-                      label="Seguir reproduciendo"
-                      entries={playing}
-                      select={play}
-                    />
+                  {options.order.map(
+                    (key) =>
+                      visible(key) && (
+                        <React.Fragment key={key}>
+                          {{
+                            continue: () => (
+                              <Shelf
+                                rail
+                                label="Seguir reproduciendo"
+                                entries={playing}
+                                select={play}
+                              />
+                            ),
+                            recent: () => (
+                              <Shelf
+                                rail
+                                group
+                                label="Recién añadidos"
+                                entries={showcase}
+                                select={(i) => inspect(i.id)}
+                              />
+                            ),
+                            sagas: () => (
+                              <Sagas
+                                items={collapse(filtered)}
+                                open={(name) => {
+                                  setCollection("Saga · " + name);
+                                  window.scrollTo(0, 0);
+                                }}
+                              />
+                            ),
+                            recommend: () => (
+                              <Shelf
+                                rail
+                                group
+                                label="Para ti"
+                                entries={recommendations}
+                                select={(i) => inspect(i.id)}
+                              />
+                            ),
+                            trends: () => (
+                              <Shelf
+                                rail
+                                group
+                                label="Tendencias · últimos 7 días"
+                                entries={collapse(
+                                  filtered
+                                    .filter((i) => i.trend)
+                                    .sort((a, b) => b.trend - a.trend),
+                                ).slice(0, 16)}
+                                select={(i) => inspect(i.id)}
+                              />
+                            ),
+                            premieres: () => (
+                              <Shelf
+                                rail
+                                group
+                                label="Estrenos recientes"
+                                entries={collapse(
+                                  filtered
+                                    .filter(
+                                      (i) =>
+                                        Number(i.meta?.year) >=
+                                        new Date().getFullYear() - 1,
+                                    )
+                                    .sort(
+                                      (a, b) =>
+                                        Number(b.meta?.year) -
+                                        Number(a.meta?.year),
+                                    ),
+                                ).slice(0, 16)}
+                                select={(i) => inspect(i.id)}
+                              />
+                            ),
+                            libraries: () =>
+                              roots.map(([r, label]) => (
+                                <Shelf
+                                  rail
+                                  group
+                                  key={r}
+                                  label={label}
+                                  entries={collapse(
+                                    filtered.filter((i) => i.library === r),
+                                  )}
+                                  select={(i) => inspect(i.id)}
+                                />
+                              )),
+                          }[key]()}
+                        </React.Fragment>
+                      ),
                   )}
-                  {visible("recent") && (
-                    <Shelf
-                      rail
-                      group
-                      label="Recién añadidos"
-                      entries={showcase}
-                      select={(i) => inspect(i.id)}
-                    />
-                  )}
-                  {visible("sagas") && (
-                    <Sagas
-                      items={collapse(filtered)}
-                      open={(name) => {
-                        setCollection("Saga · " + name);
-                        window.scrollTo(0, 0);
-                      }}
-                    />
-                  )}
-                  {visible("recommend") && (
-                    <Shelf
-                      rail
-                      group
-                      label="Para ti"
-                      entries={recommendations}
-                      select={(i) => inspect(i.id)}
-                    />
-                  )}
-                  {visible("trends") && (
-                    <Shelf
-                      rail
-                      group
-                      label="Tendencias · últimos 7 días"
-                      entries={collapse(
-                        filtered
-                          .filter((i) => i.trend)
-                          .sort((a, b) => b.trend - a.trend),
-                      ).slice(0, 16)}
-                      select={(i) => inspect(i.id)}
-                    />
-                  )}
-                  {visible("premieres") && (
-                    <Shelf
-                      rail
-                      group
-                      label="Estrenos recientes"
-                      entries={collapse(
-                        filtered
-                          .filter(
-                            (i) =>
-                              Number(i.meta?.year) >=
-                              new Date().getFullYear() - 1,
-                          )
-                          .sort(
-                            (a, b) =>
-                              Number(b.meta?.year) - Number(a.meta?.year),
-                          ),
-                      ).slice(0, 16)}
-                      select={(i) => inspect(i.id)}
-                    />
-                  )}
-                  {roots.map(([r, label]) => (
-                    <Shelf
-                      rail
-                      group
-                      key={r}
-                      label={label}
-                      entries={collapse(
-                        filtered.filter((i) => i.library === r),
-                      )}
-                      select={(i) => inspect(i.id)}
-                    />
-                  ))}
                 </>
               ) : (
                 <Shelf
@@ -1694,3 +1705,11 @@ function Library({
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);
+
+if (window.isSecureContext && "serviceWorker" in navigator) {
+  navigator.serviceWorker
+    .register("/sw.js")
+    .catch((error) =>
+      console.warn("No se pudo activar el modo sin conexión", error),
+    );
+}
