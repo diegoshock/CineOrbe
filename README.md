@@ -26,7 +26,7 @@ En **Docker → Add Container → Template**, selecciona **Cineorbe**. Ajusta la
 docker exec Cineorbe cat /config/setup-key
 ```
 
-Abre `http://IP-DEL-NAS:8097` en una red de confianza. Introduce la clave inicial y crea la contraseña del administrador. El servidor elimina esa clave tras el registro y la cambia al reiniciar si aún no hay administrador. No compartas la clave ni los archivos de configuración. No hay recuperación por correo.
+Abre `http://IP-DEL-NAS:18473` en una red de confianza. Introduce la clave inicial y crea la contraseña del administrador. El servidor elimina esa clave tras el registro y la cambia al reiniciar si aún no hay administrador. No compartas la clave ni los archivos de configuración. No hay recuperación por correo.
 
 | Destino | Ruta predeterminada del host | Permiso |
 | --- | --- | --- |
@@ -52,7 +52,7 @@ Prepara dos directorios dedicados a configuración y caché con permisos para el
 ```sh
 docker run -d --name Cineorbe --restart unless-stopped --init \
   --user 99:100 --cap-drop ALL --security-opt no-new-privileges \
-  -p 8097:8080 \
+  -p 18473:8080 \
   -v /srv/cineorbe/config:/config \
   -v /srv/cineorbe/cache:/cache \
   -v /srv/movies:/media/Peliculas:ro \

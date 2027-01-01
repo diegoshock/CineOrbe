@@ -9,7 +9,7 @@ if [ -f /mnt/user/appdata/cineorbe/config/library.db ] && [ ! -f "$APPDATA/confi
   echo "Comprueba la ubicación de la configuración anterior antes de cambiar de pool." >&2
   exit 1
 fi
-PORT=${PORT:-8097}
+PORT=${PORT:-18473}
 for folder in "$MOVIES" "$TV"; do
   test -d "$folder" || { echo "Falta el directorio $folder" >&2; exit 1; }
 done

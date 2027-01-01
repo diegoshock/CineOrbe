@@ -10,7 +10,7 @@
   <Category>MediaServer:Video</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <ExtraParams>--user=99:100 --init --cap-drop=ALL --security-opt=no-new-privileges</ExtraParams>
-  <Config Name="Web" Target="8080" Default="8097" Mode="tcp" Description="Puerto de la interfaz web y API" Type="Port" Display="always" Required="true" Mask="false">8097</Config>
+  <Config Name="Web" Target="8080" Default="18473" Mode="tcp" Description="Puerto de la interfaz web y API" Type="Port" Display="always" Required="true" Mask="false">18473</Config>
   <Config Name="Configuración" Target="/config" Default="/mnt/cache/appdata/cineorbe/config" Mode="rw" Description="Pool de caché · Cuentas, catálogo y carátulas persistentes" Type="Path" Display="always" Required="true" Mask="false">/mnt/cache/appdata/cineorbe/config</Config>
   <Config Name="Transcodificación" Target="/cache" Default="/mnt/cache/appdata/cineorbe/cache" Mode="rw" Description="Pool de caché · Conversiones HLS regenerables" Type="Path" Display="always" Required="true" Mask="false">/mnt/cache/appdata/cineorbe/cache</Config>
   <Config Name="Películas" Target="/media/Peliculas" Default="/mnt/user/MultiMedia/Peliculas" Mode="ro" Description="Carpeta de películas del NAS" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/MultiMedia/Peliculas</Config>
