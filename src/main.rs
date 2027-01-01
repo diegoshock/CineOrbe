@@ -1,5 +1,6 @@
 mod accounts;
 mod catalog;
+mod engine;
 use accounts::User;
 use axum::Extension;
 use axum::{
@@ -135,112 +136,6 @@ async fn serve(p: PathBuf, req: Request) -> Result<Response, Error> {
         .unwrap()
         .into_response())
 }
-async fn convert(
-    Extension(u): Extension<User>,
-    Path((id, audio)): Path<(String, u8)>,
-    Json(options): Json<Value>,
-) -> Result<Json<String>, Error> {
-    let p = find(&u, &id)?;
-    let height = options["height"].as_u64().unwrap_or(0);
-    if !matches!(height, 0 | 480 | 720 | 1080) {
-        return Err(BAD);
-    }
-    let variant = if height == 0 {
-        audio.to_string()
-    } else {
-        format!("{audio}-{height}")
-    };
-    let dir = format!("cache/hls/{id}-{variant}");
-    let url = format!("/hls/{id}-{variant}/index.m3u8");
-    if std::path::Path::new(&dir).exists() {
-        return Ok(Json(url));
-    }
-    if ENCODING.lock().unwrap().as_ref() == Some(&dir)
-        && std::path::Path::new(&format!("cache/tmp-{id}-{variant}/index.m3u8")).is_file()
-    {
-        return Ok(Json(url));
-    }
-    let permit = JOB
-        .try_acquire()
-        .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
-    let tmp = format!("cache/tmp-{id}-{variant}");
-    std::fs::create_dir_all(&tmp).map_err(|_| FAIL)?;
-    let playlist = format!("{tmp}/index.m3u8");
-    // Discard a stale partial playlist before retrying a failed encode.
-    if std::path::Path::new(&playlist).exists() {
-        std::fs::remove_file(&playlist).map_err(|_| FAIL)?;
-    }
-    *ENCODING.lock().unwrap() = Some(dir.clone());
-    let mut job = tokio::spawn(async move {
-        let _permit = permit;
-        let _encoding = Encoding;
-        let encoder = env::var("ENCODER").unwrap_or("libx264".into());
-        let status = Command::new("ffmpeg")
-            .kill_on_drop(true)
-            .args(["-nostdin", "-loglevel", "error", "-y", "-i"])
-            .arg(p)
-            .args(if height == 0 {
-                vec![]
-            } else {
-                vec![
-                    "-vf".to_string(),
-                    format!("scale=-2:trunc(min(ih\\,{height})/2)*2"),
-                    "-b:v".to_owned(),
-                    match height {
-                        480 => "1200k",
-                        720 => "2800k",
-                        _ => "5500k",
-                    }
-                    .to_owned(),
-                ]
-            })
-            .args([
-                "-map",
-                "0:v:0",
-                "-map",
-                &format!("0:a:{audio}?"),
-                "-c:v",
-                &encoder,
-                "-threads",
-                "2",
-                "-pix_fmt",
-                "yuv420p",
-                "-force_key_frames",
-                "expr:gte(t,n_forced*3)",
-                "-c:a",
-                "aac",
-                "-ac",
-                "2",
-                "-f",
-                "hls",
-                "-hls_time",
-                "3",
-                "-hls_playlist_type",
-                "event",
-                "-hls_flags",
-                "temp_file",
-                &format!("{tmp}/index.m3u8"),
-            ])
-            .status()
-            .await
-            .map_err(|_| FAIL)?;
-        if !status.success() {
-            return Err(FAIL);
-        }
-        std::fs::rename(tmp, dir).map_err(|_| FAIL)?;
-        Ok::<(), Error>(())
-    });
-    // FFmpeg publishes each segment atomically. The encoder continues when this request ends.
-    loop {
-        tokio::select! {
-          result=&mut job=>{result.map_err(|_|FAIL)??;break;}
-          _=tokio::time::sleep(std::time::Duration::from_millis(200))=>{
-             if tokio::fs::try_exists(&playlist).await.unwrap_or(false){break}
-          }
-        }
-    }
-    Ok(Json(url))
-}
 async fn asset(
     Extension(u): Extension<User>,
     Path(file): Path<String>,
@@ -265,20 +160,12 @@ async fn segment(
     req: Request,
 ) -> Result<Response, Error> {
     let (id, track) = dir.split_once('-').ok_or(BAD)?;
-    let (audio, height) = track.split_once('-').unwrap_or((track, "0"));
-    if !matches!(height, "0" | "480" | "720" | "1080") || audio.parse::<u8>().is_err() {
+    if !engine::valid_segment(track, &file) {
         return Err(BAD);
     }
-    let n = track;
     find(&u, id)?;
-    if file != "index.m3u8"
-        && !file
-            .strip_prefix("index")
-            .and_then(|s| s.strip_suffix(".ts"))
-            .is_some_and(|s| s.parse::<u32>().is_ok())
-    {
-        return Err(BAD);
-    }
+    let n = track;
+    engine::touch(&format!("cache/hls/{dir}"));
     let tmp = PathBuf::from(format!("cache/tmp-{id}-{n}")).join(&file);
     let final_path = PathBuf::from(format!("cache/hls/{id}-{n}")).join(file);
     if ENCODING.lock().unwrap().as_ref() == Some(&format!("cache/hls/{id}-{n}"))
@@ -412,6 +299,7 @@ COMMIT;",
     accounts::init(&db().unwrap());
     catalog::init();
     tokio::spawn(catalog::run());
+    tokio::spawn(engine::maintain());
     let mut app = Router::new()
         .route("/api/libraries", post(catalog::configure))
         .route("/api/items/{id}", post(catalog::item))
@@ -421,7 +309,10 @@ COMMIT;",
         .route("/api/scan", post(rescan))
         .route("/api/library", get(library))
         .route("/api/progress/{id}", post(progress))
-        .route("/api/convert/{id}/{audio}", post(convert))
+        .route("/api/convert/{id}/{audio}", post(engine::convert))
+        .route("/api/tracks/{id}", get(engine::tracks))
+        .route("/api/subtitles/{id}/{key}", get(engine::subtitle))
+        .route("/api/live/{id}", post(engine::heartbeat))
         .route("/media/{id}/{kind}", get(stream))
         .route("/assets-media/{file}", get(asset))
         .route("/hls/{dir}/{file}", get(segment))

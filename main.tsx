@@ -75,7 +75,62 @@ function Player({
   const [audio, setAudio] = useState(0),
     [status, setStatus] = useState(""),
     [url, setUrl] = useState("/media/" + i.id + "/video");
-  const [height, quality] = useState(0);
+  type Tracks = {
+    audio: string[];
+    subtitles: { key: string; label: string }[];
+    copy: boolean;
+  };
+  const [tracks, setTracks] = useState<Tracks>();
+  const [subtitle, caption] = useState(i.subs ? "local" : "");
+  const [setting, quality] = useState("auto");
+  const [resolution, setResolution] = useState(0);
+  const mode = url.includes("-auto/")
+    ? "Adaptativa"
+    : url.includes("-copy/")
+      ? "Direct Stream"
+      : url.endsWith("m3u8")
+        ? "HLS"
+        : "Direct Play";
+  const client = useRef(Math.random().toString(36).slice(2));
+  const fallback = useRef(false);
+  useEffect(() => {
+    fetch("/api/tracks/" + i.id)
+      .then((r) => (r.ok ? r.json() : undefined))
+      .then(setTracks)
+      .catch(() => {});
+  }, []);
+  function report(stop = false) {
+    const v = video.current;
+    fetch("/api/live/" + i.id, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client: client.current,
+        mode,
+        stop,
+        seconds: v?.currentTime,
+        paused: v?.paused,
+        height: v?.videoHeight,
+      }),
+      keepalive: stop,
+    }).catch(() => {});
+  }
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (!video.current?.ended) report();
+    }, 5000);
+    const leave = () => report(true);
+    window.addEventListener("pagehide", leave);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("pagehide", leave);
+      leave();
+    };
+  }, [url]);
+  useEffect(() => {
+    const track = video.current?.querySelector("track");
+    if (track) track.track.mode = "showing";
+  }, [subtitle, url]);
   const resume = useRef(i.time);
   const stopped = useRef(false);
   useEffect(
@@ -123,7 +178,9 @@ function Player({
       h?.destroy();
     };
   }, [url]);
-  async function convert() {
+  async function convert(choice = setting) {
+    const height = Number(choice) || 0;
+    const mode = choice === "copy" || choice === "auto" ? choice : "fixed";
     video.current?.pause();
     save();
     setStatus("Preparando los primeros segundos…");
@@ -131,7 +188,7 @@ function Player({
       const r = await fetch("/api/convert/" + i.id + "/" + audio, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ height }),
+        body: JSON.stringify({ height, mode }),
       });
       if (!r.ok)
         throw Error(
@@ -139,8 +196,12 @@ function Player({
         );
       const manifest = await r.json();
       // An EVENT playlist grows as FFmpeg encodes. Wait for a saved seek point.
+      const seekList =
+        mode === "auto"
+          ? manifest.replace("index.m3u8", "v360.m3u8")
+          : manifest;
       while (resume.current > 0 && !stopped.current) {
-        const playlist = await fetch(manifest);
+        const playlist = await fetch(seekList);
         if (!playlist.ok) throw Error("La conversión se interrumpió.");
         const body = await playlist.text();
         const available = Array.from(
@@ -156,6 +217,7 @@ function Player({
         await new Promise((resolve) => setTimeout(resolve, 1500));
       }
       if (stopped.current) return;
+      if (url === manifest) video.current?.play().catch(() => {});
       setUrl(manifest);
       setStatus("");
     } catch (e) {
@@ -181,25 +243,50 @@ function Player({
         onLoadedMetadata={() => {
           video.current!.currentTime = resume.current;
         }}
-        onPause={save}
+        onPlaying={() => report()}
+        onResize={(e) => setResolution(e.currentTarget.videoHeight)}
+        onPause={() => {
+          save();
+          report();
+        }}
         onEnded={() => {
           save();
+          report(true);
           if (next) playNext();
         }}
-        onError={() =>
-          setStatus(
-            i.meta?.music
-              ? "Formato de audio no compatible"
-              : "Prueba la conversión HLS",
-          )
-        }
+        onError={async () => {
+          if (i.meta?.music) {
+            setStatus("Audio no compatible con este navegador");
+            return;
+          }
+          if (mode !== "Direct Play" || fallback.current) {
+            setStatus("Prueba otra calidad o vuelve al original.");
+            return;
+          }
+          fallback.current = true;
+          const info =
+            tracks ||
+            (await fetch("/api/tracks/" + i.id)
+              .then((r) => r.json())
+              .catch(() => null));
+          if (!stopped.current) convert(info?.copy ? "copy" : "auto");
+        }}
       >
-        {i.subs && (
+        {subtitle && (
           <track
+            key={subtitle}
             default
             kind="subtitles"
-            label="Local"
-            src={"/media/" + i.id + "/subs"}
+            label={
+              tracks?.subtitles.find((t) => t.key === subtitle)?.label ||
+              "Local"
+            }
+            src={
+              subtitle === "local"
+                ? "/media/" + i.id + "/subs"
+                : "/api/subtitles/" + i.id + "/" + subtitle
+            }
+            onError={() => setStatus("No se pudo cargar el subtítulo")}
           />
         )}
       </video>
@@ -216,39 +303,68 @@ function Player({
       )}
       <p>{i.meta?.overview}</p>
       {!i.meta?.music && (
-        <>
-          {" "}
-          <select
-            aria-label="Calidad HLS"
-            value={height}
-            onChange={(e) => quality(+e.target.value)}
-          >
-            <option value={0}>Original</option>
-            {[1080, 720, 480].map((n) => (
-              <option key={n} value={n}>
-                {n}p
-              </option>
-            ))}
-          </select>
-          {Boolean(i.meta?.audio.length) && (
-            <select
-              aria-label="Audio para HLS"
-              onChange={(e) => setAudio(+e.target.value)}
-            >
-              {i.meta!.audio.map((a, n) => (
+        <div className="play-settings">
+          <strong>
+            {mode}
+            {resolution ? " · " + resolution + "p" : ""}
+          </strong>
+          <label>
+            Subtítulos
+            <select value={subtitle} onChange={(e) => caption(e.target.value)}>
+              <option value="">Desactivados</option>
+              {i.subs && <option value="local">WebVTT local</option>}
+              {tracks?.subtitles
+                .filter(
+                  (t) =>
+                    !i.subs ||
+                    t.label !== i.filename.replace(/\.[^.]+$/, ".vtt"),
+                )
+                .map((t) => (
+                  <option key={t.key} value={t.key}>
+                    {t.label}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>
+            Audio
+            <select value={audio} onChange={(e) => setAudio(+e.target.value)}>
+              {(tracks?.audio || i.meta?.audio || ["Original"]).map(
+                (name, n) => (
+                  <option key={n} value={n}>
+                    {n + 1} · {name}
+                  </option>
+                ),
+              )}
+            </select>
+          </label>
+          <label>
+            Calidad
+            <select value={setting} onChange={(e) => quality(e.target.value)}>
+              <option value="auto">Adaptativa</option>
+              {tracks?.copy && (
+                <option value="copy">Direct Stream · conservar vídeo</option>
+              )}
+              <option value="0">HLS · resolución original</option>
+              {[1080, 720, 480].map((n) => (
                 <option key={n} value={n}>
-                  Audio {n + 1} · {a}
+                  Hasta {n}p
                 </option>
               ))}
             </select>
-          )}
-          <button disabled={status.startsWith("Preparando")} onClick={convert}>
-            Convertir a HLS
-          </button>{" "}
+          </label>
+          <button
+            className="primary"
+            disabled={status.startsWith("Preparando")}
+            onClick={() => convert()}
+          >
+            Aplicar audio y calidad
+          </button>
           {url.endsWith("m3u8") && (
             <button
               onClick={() => {
                 save();
+                setAudio(0);
                 setUrl("/media/" + i.id + "/video");
                 setStatus("");
               }}
@@ -256,8 +372,8 @@ function Player({
               Volver al original
             </button>
           )}
-        </>
-      )}{" "}
+        </div>
+      )}
       <span role="status">{status}</span>
     </section>
   );

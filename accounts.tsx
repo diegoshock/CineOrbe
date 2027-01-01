@@ -24,7 +24,16 @@ type Stats = {
   scanning: boolean;
   last: number;
   errors: number;
-  recent: { name: string; path: string; seconds: number }[];
+  encoder: string;
+  recent: {
+    client: string;
+    mode: string;
+    paused: boolean;
+    height: number;
+    name: string;
+    path: string;
+    seconds: number;
+  }[];
   folders: string[];
   total: number;
   ready: number;
@@ -192,12 +201,25 @@ function Admin({
             : "Preparando catálogo"}{" "}
         · {stats?.errors || 0} errores
       </p>
-      {stats?.recent.map((r) => (
-        <p key={r.path + r.name}>
-          {r.name} · Actividad reciente · {r.path} ·{" "}
-          {Math.floor(r.seconds / 60)} min
-        </p>
-      ))}
+      {stats && (
+        <>
+          <h2>Reproducción · {stats.recent.length}</h2>
+          <p>
+            Codificador preferido ·{" "}
+            {stats.encoder === "libx264" ? "CPU" : stats.encoder}
+          </p>
+          {stats.recent.map((r) => (
+            <div className="live-session" key={r.client + r.name}>
+              <b>
+                {r.name} · {r.paused ? "En pausa" : "Reproduciendo"}
+              </b>
+              <p>{r.path}</p>
+              {r.mode} {r.height ? "· " + r.height + "p" : ""} ·{" "}
+              {Math.floor(r.seconds / 60)} min {Math.floor(r.seconds % 60)} s
+            </div>
+          ))}
+        </>
+      )}
       <h2>Bibliotecas</h2>
       <p>
         Monta cada colección en una subcarpeta de /media. Los cambios de nombre

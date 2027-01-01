@@ -28,7 +28,8 @@ fn default_kind(root: &str) -> &'static str {
         _ => "auto",
     }
 }
-fn inventory() -> rusqlite::Result<Vec<(String, PathBuf, String, String, String, String)>> {
+type ScanJob = (String, PathBuf, String, String, String, String);
+fn inventory() -> rusqlite::Result<Vec<ScanJob>> {
     let mut db = Connection::open("data/library.db")?;
     let files = files();
     let mut pending = vec![];
@@ -220,17 +221,16 @@ pub async fn configure(
     }
     let mut c = db()?;
     let tx = c.transaction().map_err(|_| FAIL)?;
-    if let Some(old) = previous {
-        if tx
+    if let Some(old) = previous
+        && tx
             .execute(
                 "UPDATE libraries SET kind='disabled' WHERE label=? AND kind!='disabled'",
                 [old],
             )
             .map_err(|_| FAIL)?
             == 0
-        {
-            return Err(BAD);
-        }
+    {
+        return Err(BAD);
     }
     for root in roots {
         if tx
@@ -348,10 +348,9 @@ pub fn stats() -> Result<Json<Value>, Error> {
     for row in rows {
         libraries.push(row.map_err(|_| FAIL)?)
     }
-    let mut q=c.prepare("SELECT p.name,c.path,b.time FROM playback b JOIN profiles p ON p.id=b.profile JOIN catalog c ON c.id=b.id WHERE b.updated>=unixepoch()-15 AND b.time>0").map_err(|_|FAIL)?;
-    let recent=q.query_map([],|r|Ok(json!({"name":r.get::<_,String>(0)?,"path":r.get::<_,String>(1)?,"seconds":r.get::<_,f64>(2)?}))).map_err(|_|FAIL)?.collect::<Result<Vec<_>,_>>().map_err(|_|FAIL)?;
+    let recent = engine::sessions(&c);
     Ok(Json(
-        json!({"recent":recent,"folders":accounts::folders(),"libraries":libraries,"last":last,"errors":errors,"scanning":SCANNING.load(Ordering::Relaxed),"total":total,"ready":ready,"busy":JOB.available_permits()==0,"uploads":env::var("CINEORBE_READ_ONLY").as_deref()!=Ok("1")}),
+        json!({"encoder":engine::ENCODER.as_str(),"recent":recent,"folders":accounts::folders(),"libraries":libraries,"last":last,"errors":errors,"scanning":SCANNING.load(Ordering::Relaxed),"total":total,"ready":ready,"busy":JOB.available_permits()==0,"uploads":env::var("CINEORBE_READ_ONLY").as_deref()!=Ok("1")}),
     ))
 }
 pub fn read(u: User) -> Result<Json<Vec<Value>>, Error> {

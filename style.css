@@ -926,3 +926,37 @@ details {
   font-size: 14px;
   font-weight: 400;
 }
+.play-settings,
+.live-session {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 18px;
+  background: rgb(255 255 255 / 0.08);
+  backdrop-filter: blur(20px);
+  border: 1px solid #ffffff26;
+  border-radius: 20px;
+  margin: 12px 0;
+}
+.play-settings strong,
+.live-session p {
+  width: 100%;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.play-settings label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 150px;
+  font-size: 14px;
+}
+.play-settings select {
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+}
+.live-session {
+  border-left: 3px solid crimson;
+}

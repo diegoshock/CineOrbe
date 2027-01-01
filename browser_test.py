@@ -58,6 +58,10 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as playwright:
         page.get_by_role("button",name="Marcar como visto",exact=True).first.wait_for()
         page.locator(".sheet .primary").click()
         page.wait_for_function('document.querySelector("video")?.currentTime > 1')
+        page.get_by_role("button",name="Aplicar audio y calidad").click()
+        page.locator(".play-settings strong",has_text="Adaptativa").wait_for()
+        page.wait_for_function('document.querySelector("video")?.currentTime > 2 && !document.querySelector("video").paused')
+        assert page.request.get("http://127.0.0.1:8080/api/admin").json()["recent"][0]["mode"]=="Adaptativa"
         page.locator("section button").first.click()
         page.get_by_text("Continuar viendo").click()
         page.locator(".grid progress").wait_for()
