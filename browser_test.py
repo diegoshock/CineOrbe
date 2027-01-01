@@ -127,6 +127,7 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as playwright:
                 expect(page.get_by_label("Administración")).to_have_count(0)
             else:
                 page.locator(".grid progress").wait_for()
+        page.wait_for_function("!!navigator.serviceWorker.controller",timeout=8000)
         page.evaluate("navigator.serviceWorker.ready.then(() => true)")
         page.context.set_offline(True)
         page.reload()

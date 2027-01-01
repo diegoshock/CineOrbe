@@ -76,7 +76,7 @@ def test(pw):
             if dest := os.getenv("CAPTURE_DIR"):
                 page.mouse.move(5, 5)
                 page.wait_for_timeout(750)
-                page.screenshot(path=Path(dest) / (name + "-09.png"))
+                page.screenshot(path=Path(dest) / (name + "-12.png"))
 
         assert api.post(
             url + "/api/setup", data={"name": "Principal", "password": password}
@@ -121,6 +121,10 @@ def test(pw):
         shot("inicio")
         page.set_viewport_size({"width": 390, "height": 844})
         shot("vidrio")
+        page.get_by_label("Personalizar",exact=True).click()
+        page.locator(".homeOrder").evaluate("el=>el.scrollIntoView({block:'center'})")
+        shot("orden")
+        page.keyboard.press("Escape")
         assert page.locator("nav").bounding_box()["y"] > 700
         page.set_viewport_size({"width": 1360, "height": 890})
         page.get_by_label("Siguiente", exact=True).click()
