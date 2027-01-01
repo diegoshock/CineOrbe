@@ -2475,3 +2475,40 @@ main:has(.musicDock:not([hidden])) {
   opacity: 0.75;
   margin-top: 5px;
 }
+.audit {
+  margin: 18px 0;
+  padding: 16px 20px;
+  border: var(--border);
+  border-radius: 22px;
+  background: var(--glass);
+  backdrop-filter: blur(22px);
+}
+.audit summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.audit > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 15px 0;
+}
+.audit [aria-pressed="true"] {
+  background: var(--red);
+  color: var(--ink);
+}
+.audit .auditFile {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  flex-wrap: wrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin: 6px 0;
+}
+.auditFile span {
+  opacity: 0.72;
+  font-size: 0.86em;
+}

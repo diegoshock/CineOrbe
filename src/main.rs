@@ -84,6 +84,52 @@ fn find(u: &User, id: &str) -> Result<PathBuf, Error> {
     }
     Ok(p)
 }
+static COMPARISON: Semaphore = Semaphore::const_new(1);
+
+async fn compare_files(
+    Extension(u): Extension<User>,
+    Path((left, right)): Path<(String, String)>,
+) -> Result<Json<bool>, Error> {
+    use tokio::io::AsyncReadExt;
+    u.admin()?;
+    if left == right {
+        return Err(BAD);
+    }
+    let _permit = COMPARISON
+        .try_acquire()
+        .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+    let mut a = tokio::fs::File::open(find(&u, &left)?)
+        .await
+        .map_err(|_| FAIL)?;
+    let mut b = tokio::fs::File::open(find(&u, &right)?)
+        .await
+        .map_err(|_| FAIL)?;
+    let stamp = |m: std::fs::Metadata| (m.len(), m.modified().ok());
+    let first = stamp(a.metadata().await.map_err(|_| FAIL)?);
+    let second = stamp(b.metadata().await.map_err(|_| FAIL)?);
+    if first.0 != second.0 {
+        return Ok(Json(false));
+    }
+    let mut x = vec![0; 1024 * 1024];
+    let mut y = vec![0; x.len()];
+    let mut remaining = first.0;
+    while remaining > 0 {
+        let n = remaining.min(x.len() as u64) as usize;
+        a.read_exact(&mut x[..n]).await.map_err(|_| FAIL)?;
+        b.read_exact(&mut y[..n]).await.map_err(|_| FAIL)?;
+        if x[..n] != y[..n] {
+            return Ok(Json(false));
+        }
+        remaining -= n as u64;
+    }
+    if first != stamp(a.metadata().await.map_err(|_| FAIL)?)
+        || second != stamp(b.metadata().await.map_err(|_| FAIL)?)
+    {
+        return Err(StatusCode::CONFLICT);
+    }
+    Ok(Json(true))
+}
+
 async fn library(
     Extension(u): Extension<User>,
     headers: axum::http::HeaderMap,
@@ -313,6 +359,7 @@ COMMIT;",
             "/api/art/{id}/{slot}",
             get(editor::art).post(editor::replace_art),
         )
+        .route("/api/compare/{left}/{right}", post(compare_files))
         .route("/api/items/{id}", post(catalog::item))
         .route("/api/favorites/{id}", post(catalog::favorite))
         .route("/api/operations", get(ops::dashboard).post(ops::command))

@@ -96,6 +96,8 @@ fn inventory() -> Result<Inventory, Box<dyn std::error::Error + Send + Sync>> {
                 p.with_extension("jpg"),
                 dir.join(format!("{stem}-poster.jpg")),
                 dir.join(format!("{stem}-fanart.jpg")),
+                dir.join(format!("{stem}-logo.png")),
+                dir.join(format!("{stem}-backdrop.jpg")),
             ];
             let mut dates = sidecars
                 .iter()
@@ -144,7 +146,7 @@ fn inventory() -> Result<Inventory, Box<dyn std::error::Error + Send + Sync>> {
                 }));
                 4
             } else {
-                3
+                5
             };
             let stamp = format!("{schema}-{kind}-{locale}-{external}-{online}-{dates:?}");
             if refresh || known.get(&id) != Some(&stamp) {

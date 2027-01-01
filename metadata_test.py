@@ -148,5 +148,25 @@ with tempfile.TemporaryDirectory() as temp, patch(
         item = scan("test.flac", "music")
         assert item["music"] and item["artist"] == "Prueba"
         network.assert_not_called()
+        target = Path("La.cumbre.2024.HDR10.webm")
+        target.write_bytes(clip.read_bytes())
+        target.with_name(target.stem + "-logo.png").write_bytes(b"logo")
+        target.with_name(target.stem + "-backdrop.jpg").write_bytes(b"art")
+        streams = {
+            "format": {},
+            "streams": [
+                {
+                    "codec_type": "video",
+                    "width": 3840,
+                    "height": 1600,
+                    "color_transfer": "smpte2084",
+                }
+            ],
+        }
+        with patch.object(subprocess, "check_output", return_value=json.dumps(streams)):
+            item = scan(target, "movie")
+        assert item["title"] == "La cumbre" and item["review"] == "sin coincidencia"
+        assert item["hdr"] == "HDR PQ" and item["logo"] and item["backdrop"]
+        assert not item["matched"] and not item["identity"]
     finally:
         os.chdir(old)

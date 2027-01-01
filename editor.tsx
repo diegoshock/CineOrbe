@@ -287,3 +287,124 @@ export function Sagas({
     </section>
   );
 }
+
+export function VerifyCopy({ left, right }: { left: string; right: string }) {
+  const [status, update] = useState("");
+  const busy = status === "Comparando…";
+  return (
+    <div>
+      <button
+        disabled={busy}
+        onClick={async () => {
+          update("Comparando…");
+          try {
+            const r = await fetch("/api/compare/" + left + "/" + right, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: "{}",
+            });
+            if (r.status === 429) {
+              update("Ya hay una comparación en curso");
+              return;
+            }
+            if (!r.ok) throw Error();
+            update(
+              (await r.json()) ? "Archivos idénticos" : "Contenido distinto",
+            );
+          } catch {
+            update(
+              "No se pudo comparar. Actualiza la biblioteca e inténtalo de nuevo.",
+            );
+          }
+        }}
+      >
+        Comparar archivos completos
+      </button>{" "}
+      <span role="status">{status}</span>
+    </div>
+  );
+}
+
+export function Review({
+  items,
+  inspect,
+}: {
+  items: Item[];
+  inspect: (id: string) => void;
+}) {
+  const groups = React.useMemo(() => {
+    const counts = new Map<string, number>();
+    const fingerprint = (i: Item) => i.meta?.sample + ":" + i.meta?.size;
+    for (const i of items)
+      if (i.meta?.sample)
+        counts.set(fingerprint(i), (counts.get(fingerprint(i)) || 0) + 1);
+    const films = items.filter(
+      (i) => i.meta && !i.meta.music && i.kind !== "personal",
+    );
+    return [
+      {
+        label: "Posibles duplicados",
+        rows: items.filter((i) => (counts.get(fingerprint(i)) || 0) > 1),
+      },
+      {
+        label: "Revisar identificación",
+        rows: films.filter((i) => i.meta?.matched === false),
+      },
+      { label: "Sin carátula", rows: films.filter((i) => !i.poster) },
+      { label: "Sin fondo", rows: films.filter((i) => !i.meta?.backdrop) },
+      { label: "Sin logotipo", rows: films.filter((i) => !i.meta?.logo) },
+      { label: "Vídeo HDR", rows: films.filter((i) => i.meta?.hdr) },
+    ];
+  }, [items]);
+  const [active, select] = useState(0);
+  const [limit, more] = useState(12);
+  const [expanded, toggle] = useState(false);
+  const group = groups[active];
+  return (
+    <details className="audit" onToggle={(e) => toggle(e.currentTarget.open)}>
+      <summary>Revisar biblioteca</summary>
+      {expanded && (
+        <>
+          <div>
+            {groups.map(({ label, rows }, n) => (
+              <button
+                key={label}
+                aria-pressed={active === n}
+                onClick={() => {
+                  select(n);
+                  more(12);
+                }}
+              >
+                {label} · {rows.length}
+              </button>
+            ))}
+          </div>
+          {active === 0 && (
+            <p>
+              Coinciden el tamaño y las muestras de ambos extremos. Abre una
+              ficha para comparar los archivos completos.
+            </p>
+          )}
+          {!group.rows.length && <p>Sin archivos en esta categoría.</p>}
+          {group.rows.slice(0, limit).map((i) => (
+            <button
+              className="auditFile"
+              key={i.id}
+              onClick={() => inspect(i.id)}
+            >
+              <b>
+                {i.title} {i.meta?.hdr}
+              </b>
+              <span>
+                {i.folder}/{i.filename}
+              </span>
+            </button>
+          ))}
+          {limit < group.rows.length && (
+            <button onClick={() => more(limit + 24)}>Ver más archivos</button>
+          )}
+        </>
+      )}
+    </details>
+  );
+}

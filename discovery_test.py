@@ -76,7 +76,7 @@ def test(pw):
             if dest := os.getenv("CAPTURE_DIR"):
                 page.mouse.move(5, 5)
                 page.wait_for_timeout(750)
-                page.screenshot(path=Path(dest) / (name + "-13.png"))
+                page.screenshot(path=Path(dest) / (name + "-15.png"))
 
         assert api.post(
             url + "/api/setup", data={"name": "Principal", "password": password}
@@ -121,7 +121,7 @@ def test(pw):
         shot("inicio")
         page.set_viewport_size({"width": 390, "height": 844})
         shot("vidrio")
-        page.get_by_label("Personalizar",exact=True).click()
+        page.get_by_label("Personalizar", exact=True).click()
         page.locator(".homeOrder").evaluate("el=>el.scrollIntoView({block:'center'})")
         shot("orden")
         page.keyboard.press("Escape")
@@ -145,10 +145,15 @@ def test(pw):
             "href", "https://www.youtube.com/watch?v=abcdefghijk"
         )
         assert not page.locator(".previewFilm iframe").count()
-        page.route("https://www.youtube-nocookie.com/**",lambda route:route.fulfill(body="Preview"))
-        page.get_by_text("Ver tráiler",exact=True).click()
-        expect(page.locator(".previewFilm iframe")).to_have_attribute("src","https://www.youtube-nocookie.com/embed/abcdefghijk?autoplay=1")
-        page.get_by_text("Cerrar tráiler",exact=True).click()
+        page.route(
+            "https://www.youtube-nocookie.com/**",
+            lambda route: route.fulfill(body="Preview"),
+        )
+        page.get_by_text("Ver tráiler", exact=True).click()
+        expect(page.locator(".previewFilm iframe")).to_have_attribute(
+            "src", "https://www.youtube-nocookie.com/embed/abcdefghijk?autoplay=1"
+        )
+        page.get_by_text("Cerrar tráiler", exact=True).click()
         expect(page.locator(".previewFilm iframe")).to_have_count(0)
         art_url = url + "/api/art/" + film["id"] + "/poster"
         page.get_by_label("Carátula", exact=True).set_input_files(
@@ -201,6 +206,30 @@ def test(pw):
         page.get_by_label("Cerrar ficha").click()
         page.locator(".sagas button").click()
         expect(page.locator(".grid button")).to_have_count(2)
+        folder = Path("media/Peliculas")
+        shutil.copy(folder / "0-Cumbre.webm", folder / "Copia.webm")
+        assert api.post(url + "/api/scan", data={}).ok
+        for _ in range(150):
+            if api.get(url + "/api/admin").json()["ready"] == 6:
+                break
+            page.wait_for_timeout(200)
+        page.set_viewport_size({"width": 1360, "height": 890})
+        page.get_by_role("button", name="Inicio", exact=True).click()
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        page.get_by_text("Nuevos archivos", exact=False).wait_for()
+        page.get_by_text("Revisar biblioteca", exact=True).click()
+        expect(page.locator(".auditFile")).to_have_count(2)
+        page.locator(".auditFile").first.evaluate(
+            "el=>el.scrollIntoView({block:'center'})"
+        )
+        shot("biblioteca")
+        page.locator(".auditFile").first.click()
+        page.locator(".sheet summary", has_text="Posibles duplicados").click()
+        page.get_by_text("Comparar archivos completos").click()
+        expect(page.get_by_text("Archivos idénticos")).to_be_visible()
+        compare = url + "/api/compare/" + film["id"] + "/" + hidden["id"]
+        assert api.post(compare, data={}).json() is False
+        page.get_by_label("Cerrar ficha").click()
         page.get_by_label("Salir", exact=True).click()
         page.locator(".person").first.wait_for()
         page.set_viewport_size({"width": 1360, "height": 890})
@@ -209,6 +238,7 @@ def test(pw):
         page.locator("input[name=password]").fill(password)
         page.get_by_text("Entrar", exact=True).click()
         page.get_by_label("Buscar", exact=True).click()
+        assert api.post(compare, data={}).status == 403
         assert api.post(item_url, data={"edits": {}}).status == 403
         assert api.post(art_url, data=b"").status == 403
         assert (

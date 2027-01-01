@@ -1,6 +1,6 @@
 import { Filmography, Trailer } from "./discover";
 import { MusicLibrary, useMusic, CastButton } from "./music";
-import { Editor, Sagas, imageUrl } from "./editor";
+import { Editor, Sagas, imageUrl, Review, VerifyCopy } from "./editor";
 import {
   Credits,
   Suggestions,
@@ -81,6 +81,9 @@ export type Item = {
     genres?: string[];
     year?: string;
     codec?: string;
+    hdr?: string;
+    width?: number;
+    review?: string;
     height?: number;
     audio: string[];
     overview?: string;
@@ -655,6 +658,17 @@ function episodes(i: Item, items: Item[]) {
         )
     : [];
 }
+function qualityLabel(i: Item) {
+  const w = i.meta?.width || 0,
+    h = i.meta?.height || 0;
+  return w >= 3800 || h >= 2100
+    ? "4K"
+    : w >= 1920 || h >= 1080
+      ? "1080p"
+      : h
+        ? h + "p"
+        : "";
+}
 function versionKey(i: Item) {
   if (series(i)) return showKey(i);
   if (!i.meta || i.meta.music || i.kind === "personal") return i.id;
@@ -783,11 +797,7 @@ function Shelf({
               </div>
               {(i.meta?.height || 0) >= 720 && (
                 <span className="qualityBadge">
-                  {i.meta!.height! >= 2100
-                    ? "4K"
-                    : i.meta!.height! >= 1080
-                      ? "FHD"
-                      : "HD"}
+                  {[qualityLabel(i), i.meta?.hdr].filter(Boolean).join(" · ")}
                 </span>
               )}
               {i.favorite && (
@@ -849,7 +859,13 @@ function TitleSheet({
   const list = episodes(item, items);
   const versions = list.length
     ? []
-    : items.filter((i) => versionKey(i) === versionKey(item));
+    : items
+        .filter((i) => versionKey(i) === versionKey(item))
+        .sort(
+          (a, b) =>
+            (b.meta?.width || 0) - (a.meta?.width || 0) ||
+            (b.meta?.height || 0) - (a.meta?.height || 0),
+        );
   const [message, setMessage] = useState("");
   async function edit(i: Item, data: object) {
     const r = await fetch("/api/items/" + i.id, {
@@ -942,7 +958,16 @@ function TitleSheet({
             >
               {versions.map((i) => (
                 <option key={i.id} value={i.id}>
-                  {i.meta?.height}p · {i.folder}/{i.filename}
+                  {[
+                    qualityLabel(i),
+                    i.meta?.hdr,
+                    i.meta?.codec?.toUpperCase(),
+                    i.meta?.size &&
+                      (i.meta.size / 1073741824).toFixed(2) + " GiB",
+                    i.folder + "/" + i.filename,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </option>
               ))}
             </select>
@@ -951,9 +976,12 @@ function TitleSheet({
             <details>
               <summary>Posibles duplicados · {copies.length}</summary>
               {copies.map((i) => (
-                <p key={i.id}>
-                  {i.folder}/{i.filename}
-                </p>
+                <div key={item.id + i.id}>
+                  <p>
+                    {i.folder}/{i.filename}
+                  </p>
+                  {admin && <VerifyCopy left={item.id} right={i.id} />}
+                </div>
               ))}
             </details>
           )}
@@ -1061,7 +1089,11 @@ function TitleSheet({
               </form>
             )}
             {m?.matched === false && (
-              <p>No se obtuvo una coincidencia en TMDB.</p>
+              <p>
+                {m.review === "ambiguo"
+                  ? "Hay varias coincidencias. Selecciona el título correcto en el editor."
+                  : "No se obtuvo una coincidencia en TMDB."}
+              </p>
             )}
           </details>
           <small role="status">{message}</small>
@@ -1154,6 +1186,8 @@ function Library({
     [query, Q] = useState(""),
     [current, C] = useState<Item>(),
     [error, E] = useState("");
+  const previous = useRef<Set<string> | null>(null);
+  const [arrivals, announce] = useState<string[]>([]);
   const tag = useRef(""),
     request = useRef(0);
   async function refresh() {
@@ -1175,6 +1209,16 @@ function Library({
       const incoming = await r.json();
       if (seq !== request.current) return;
       tag.current = r.headers.get("etag") || "";
+      const ids = new Set<string>(incoming.map((i: Item) => i.id));
+      const old = previous.current;
+      if (old)
+        announce((prev) => [
+          ...new Set([
+            ...prev.filter((id) => ids.has(id)),
+            ...[...ids].filter((id) => !old.has(id)),
+          ]),
+        ]);
+      previous.current = ids;
       set(incoming);
       E("");
     } catch {
@@ -1586,6 +1630,22 @@ function Library({
                   ))}
                 </select>
               </div>
+              {featured && arrivals.length > 0 && (
+                <div className="audit" role="status">
+                  <button
+                    onClick={() => {
+                      inspect(arrivals[0]);
+                      announce(arrivals.slice(1));
+                    }}
+                  >
+                    Nuevos archivos · {arrivals.length} · Abrir ficha
+                  </button>{" "}
+                  <button onClick={() => announce([])}>Descartar</button>
+                </div>
+              )}
+              {featured && profile === 1 && (
+                <Review items={all} inspect={inspect} />
+              )}
               {tab === 4 && (
                 <p>
                   {history.filter((i) => !i.time).length} completados ·{" "}

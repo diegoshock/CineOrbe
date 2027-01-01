@@ -1,5 +1,6 @@
 """Enrich a catalog item without writing to the mounted library."""
 
+import unicodedata
 import json
 import os
 import re
@@ -98,7 +99,15 @@ probe = json.loads(
         timeout=45,
     )
 )
-stream = next((s for s in probe["streams"] if s["codec_type"] == "video"), {})
+stream = next(
+    (
+        s
+        for s in probe["streams"]
+        if s["codec_type"] == "video"
+        and not s.get("disposition", {}).get("attached_pic")
+    ),
+    {},
+)
 music = video.suffix.lower() in {".mp3", ".flac", ".m4a", ".wav", ".ogg", ".opus"}
 title = video.stem.replace(".", " ").replace("_", " ").strip()
 episode = re.search(r"\b(?:S(\d+)\s*E(\d+)|(\d+)x(\d+))\b", title, re.I)
@@ -120,6 +129,16 @@ is_series = not music and (
 show = read_nfo(series_root / "tvshow.nfo") if is_series else ET.Element("empty")
 meta = dict(
     seconds=float(probe["format"].get("duration", 0)),
+    hdr=(
+        "Dolby Vision"
+        if any(
+            "DOVI" in v.get("side_data_type", "")
+            for v in stream.get("side_data_list", [])
+        )
+        else {"smpte2084": "HDR PQ", "arib-std-b67": "HLG"}.get(
+            stream.get("color_transfer")
+        )
+    ),
     width=stream.get("width"),
     height=stream.get("height"),
     codec=stream.get("codec_name"),
@@ -146,7 +165,9 @@ if is_series:
         episode=int(number) if number.isdecimal() else None,
     )
 clean = re.split(
-    r"\s+[\[(]?(?:19\d{2}|20\d{2}|720p|1080p|2160p|4k|uhd|bluray)\b", title, flags=re.I
+    r"\s+[\[(]?(?:19\d{2}|20\d{2}|480p|720p|1080p|2160p|4k|uhd|bluray|hdr10|hdr|sdr|remux|web[- ]dl)\b",
+    title,
+    flags=re.I,
 )[0]
 meta["title"] = nfo.findtext("title") or (
     title if is_series or kind == "personal" else clean
@@ -168,6 +189,7 @@ for dest, candidates in [
         wide,
         [
             video.with_name(video.stem + "-fanart.jpg"),
+            video.with_name(video.stem + "-backdrop.jpg"),
             series_root / "fanart.jpg",
             series_root / "backdrop.jpg",
         ],
@@ -215,10 +237,11 @@ record = show if is_series else nfo
 logo = base.with_suffix(".logo.png")
 cover = base.with_suffix(".season.jpg")
 for dest, file in [
+    (logo, video.with_name(video.stem + "-logo.png")),
     (logo, series_root / "logo.png"),
     (cover, video.parent / "season.jpg"),
 ]:
-    if regular(file, 24000000):
+    if dest not in art and regular(file, 24000000):
         art[dest] = file.read_bytes()
 
 
@@ -254,6 +277,7 @@ match = re.search(r"\b(tmdb[-: ]\d+|tt\d+)\b", video.stem, re.I)
 external = manual or (
     "tmdb:" + tmdb if tmdb else imdb or (match[1].lower() if match else "")
 )
+external = re.sub(r"^tmdb[- ]", "tmdb:", external)
 meta["identity"] = external if re.fullmatch(r"tmdb[-: ]\d+|tt\d+", external) else None
 
 
@@ -281,7 +305,33 @@ def enrich():
         args = dict(query=meta.get("series", meta["title"]), region=locale[-2:])
         if not is_series and meta["year"]:
             args["year"] = meta["year"]
-        identifier = api("search/" + category, **args)["results"][0]["id"]
+
+        def normalized(text):
+            return "".join(
+                c
+                for c in unicodedata.normalize("NFKD", text or "").casefold()
+                if c.isalnum()
+            )
+
+        field = "name" if is_series else "title"
+        date = "first_air_date" if is_series else "release_date"
+        wanted = normalized(args["query"])
+        candidates = [
+            row
+            for row in api("search/" + category, **args)["results"]
+            if wanted
+            and wanted
+            in (normalized(row.get(field)), normalized(row.get("original_" + field)))
+        ]
+        reference = show.findtext("year") if is_series else meta["year"]
+        if reference:
+            candidates = [
+                row for row in candidates if (row.get(date) or "")[:4] == reference
+            ]
+        if len(candidates) != 1:
+            meta["review"] = "ambiguo" if candidates else "sin coincidencia"
+            raise ValueError("Revisar identificación")
+        identifier = candidates[0]["id"]
     path = f"{category}/{int(identifier)}"
     info = api(
         path,
