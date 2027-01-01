@@ -100,7 +100,7 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as playwright:
         page.get_by_label("Cerrar ficha").click()
         for account in ["2", "1"]:
             page.get_by_label("Salir", exact=True).click()
-            page.locator("select[name=id]").select_option(account)
+            page.locator(".person").filter(has=page.locator(f'input[value="{account}"]')).click()
             page.locator('input[name=password]').fill(password)
             if account=="2":
                 page.locator("input[name=pin]").fill("0123")

@@ -37,7 +37,7 @@ const sections = {
   hero: "Destacado",
   continue: "Seguir reproduciendo",
   recent: "Recién añadidos",
-  recommend: "Porque viste",
+  recommend: "Para ti",
   trends: "Tendencias",
   premieres: "Estrenos recientes",
 };

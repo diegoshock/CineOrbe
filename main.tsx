@@ -1,4 +1,13 @@
 import {
+  Credits,
+  Suggestions,
+  matches,
+  ranked,
+  fields,
+  type Field,
+  type Role,
+} from "./discover";
+import {
   usePreferences,
   Transport,
   Guidance,
@@ -7,6 +16,7 @@ import {
 import { Access } from "./accounts";
 import {
   Play,
+  Pause,
   Heart,
   Info,
   ChevronLeft,
@@ -18,7 +28,7 @@ import {
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import Hls from "hls.js";
-type Item = {
+export type Item = {
   age: number | null;
   markers?: Markers;
   id: string;
@@ -433,16 +443,46 @@ function details(i: Item) {
     .filter(Boolean)
     .join("   ·   ");
 }
-function Hero({ entries, play }: { entries: Item[]; play: (i: Item) => void }) {
-  const [index, go] = useState(0);
-  const info = useRef<HTMLDialogElement>(null);
-  const pos = index % entries.length;
-  const item = entries[pos];
-  const image = item.meta?.backdrop
+function artwork(item: Item) {
+  return item.meta?.backdrop
     ? "/assets-media/" + item.id + ".wide.jpg"
     : item.poster
       ? "/assets-media/" + item.id + ".jpg"
       : "/hills.svg";
+}
+function Hero({
+  entries,
+  play,
+  inspect,
+}: {
+  entries: Item[];
+  play: (i: Item) => void;
+  inspect: (id: string) => void;
+}) {
+  const [index, go] = useState(0);
+  const [paused, pause] = useState(
+    () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+  const hero = useRef<HTMLDivElement>(null);
+  const start = useRef<number | null>(null);
+  useEffect(() => {
+    if (paused || entries.length < 2) return;
+    const timer = setInterval(() => {
+      if (
+        !document.hidden &&
+        !document.querySelector("dialog[open]") &&
+        !hero.current?.matches(":hover,:focus-within")
+      )
+        go((n) => (n + 1) % entries.length);
+    }, 9000);
+    return () => clearInterval(timer);
+  }, [paused, entries.length]);
+  const pos = index % entries.length;
+  const item = entries[pos];
+  const image = artwork(item);
+  function move(delta: number) {
+    go((pos + entries.length + delta) % entries.length);
+  }
   const action = (
     <button className="primary" onClick={() => play(item)}>
       <Play size={19} fill="currentColor" />
@@ -450,20 +490,52 @@ function Hero({ entries, play }: { entries: Item[]; play: (i: Item) => void }) {
     </button>
   );
   return (
-    <div className="hero">
+    <div
+      className="hero"
+      ref={hero}
+      aria-label="Destacados"
+      role="region"
+      onTouchStart={(e) => (start.current = e.touches[0].clientX)}
+      onTouchEnd={(e) => {
+        if (start.current !== null) {
+          const dx = e.changedTouches[0].clientX - start.current;
+          if (Math.abs(dx) > 70) move(dx < 0 ? 1 : -1);
+        }
+        start.current = null;
+      }}
+      onKeyDown={(e) => {
+        if (document.body.classList.contains("tv")) return;
+        if (e.key === "ArrowLeft") move(-1);
+        if (e.key === "ArrowRight") move(1);
+      }}
+    >
       <div
         key={image}
         className="scene"
         style={{ backgroundImage: "url(" + image + ")" }}
       />
-      <div className="feature" key={item.id} aria-live="polite">
-        <small>Destacado</small>
-        <h1>{item.title}</h1>
-        <div className="facts">{details(item)}</div>
-        {item.meta?.overview && <p>{item.meta.overview}</p>}
+      <div
+        className="feature"
+        key={item.id}
+        aria-live={paused ? "polite" : "off"}
+      >
+        <small>Destacado · {item.library}</small>
+        <h1>{item.meta?.series || item.title}</h1>
+        <div className="facts">
+          {[
+            item.meta?.year,
+            details(item),
+            ...(item.meta?.genres || []).slice(0, 2),
+          ]
+            .filter(Boolean)
+            .join("   ·   ")}
+        </div>
+        {(item.meta?.showPlot || item.meta?.overview) && (
+          <p>{item.meta?.showPlot || item.meta?.overview}</p>
+        )}
         <div className="actions">
           {action}
-          <button onClick={() => info.current?.showModal()}>
+          <button onClick={() => inspect(item.id)}>
             <Info size={19} />
             Más información
           </button>
@@ -471,6 +543,15 @@ function Hero({ entries, play }: { entries: Item[]; play: (i: Item) => void }) {
       </div>
       {entries.length > 1 && (
         <div className="switcher">
+          <button
+            aria-label={paused ? "Activar carrusel" : "Pausar carrusel"}
+            onClick={(e) => {
+              pause(!paused);
+              if (paused && e.detail) e.currentTarget.blur();
+            }}
+          >
+            {paused ? <Play /> : <Pause />}
+          </button>
           <b>{String(pos + 1).padStart(2, "0")}</b>
           <div className="line">
             <div style={{ width: ((pos + 1) / entries.length) * 100 + "%" }} />
@@ -490,24 +571,6 @@ function Hero({ entries, play }: { entries: Item[]; play: (i: Item) => void }) {
           </button>
         </div>
       )}
-      <dialog ref={info}>
-        <button
-          aria-label="Cerrar"
-          className="close"
-          onClick={() => info.current?.close()}
-        >
-          <X />
-        </button>
-        <h2>{item.title}</h2>
-        <div>{details(item)}</div>
-        <p>{item.meta?.overview}</p>
-        <p>
-          Carpeta · {item.folder || "media/"}
-          <br />
-          Audio · {item.meta?.audio.join(", ") || "Sin datos"}
-        </p>
-        {action}
-      </dialog>
     </div>
   );
 }
@@ -595,7 +658,7 @@ function Shelf({
       <div className="heading">
         {label}
         <span>{entries.length}</span>
-        {rail && entries.length > 2 && (
+        {rail && entries.length > 1 && (
           <div className="arrows">
             <button
               aria-label={"Anterior en " + label}
@@ -612,16 +675,54 @@ function Shelf({
           </div>
         )}
       </div>
-      <div ref={row} className={"grid " + (rail ? "rail" : "")}>
+      <div
+        ref={row}
+        className={"grid " + (rail ? "rail" : "")}
+        onKeyDown={(e) => {
+          if (!rail || document.body.classList.contains("tv")) return;
+          const current = e.target as HTMLElement;
+          const next =
+            e.key === "ArrowRight"
+              ? current.nextElementSibling
+              : e.key === "ArrowLeft"
+                ? current.previousElementSibling
+                : null;
+          if (next instanceof HTMLElement) {
+            e.preventDefault();
+            next.focus({ preventScroll: true });
+            next.scrollIntoView({ block: "nearest", inline: "nearest" });
+          }
+        }}
+      >
         {entries.map((i) => (
           <button key={i.id} onClick={() => select(i)}>
             <div className="cover">
               {i.poster && (
                 <img
                   loading="lazy"
+                  onLoad={(e) =>
+                    e.currentTarget.classList.toggle(
+                      "landscape",
+                      e.currentTarget.naturalWidth >
+                        e.currentTarget.naturalHeight,
+                    )
+                  }
+                  onError={(e) => (e.currentTarget.hidden = true)}
                   alt=""
                   src={"/assets-media/" + i.id + ".jpg"}
                 />
+              )}
+              <div className="coverTitle">
+                {group && series(i) ? i.meta?.series || i.title : i.title}
+              </div>
+              {(i.meta?.height || 0) >= 720 && (
+                <span className="qualityBadge">
+                  {i.meta!.height! >= 2100
+                    ? "4K"
+                    : i.meta!.height! >= 1080
+                      ? "FHD"
+                      : "HD"}
+                </span>
               )}
               {i.favorite && (
                 <Heart className="heart" size={21} fill="var(--red)" />
@@ -642,6 +743,7 @@ function Shelf({
   );
 }
 function TitleSheet({
+  explore,
   admin,
   update,
   pick,
@@ -651,6 +753,7 @@ function TitleSheet({
   close,
   favorite,
 }: {
+  explore: (k: Role, v: string) => void;
   admin: boolean;
   update: () => Promise<void>;
   pick: (id: string) => void;
@@ -703,6 +806,8 @@ function TitleSheet({
       ).filter((n) => !nums.has(n))
     : [];
   const m = item.meta;
+  const related = ranked(collapse(items), [item], versionKey, false);
+
   const cover = chosen.find((i) => i.meta?.seasonCover);
   const copies = items.filter(
     (i) =>
@@ -712,218 +817,251 @@ function TitleSheet({
       i.meta?.size === m.size,
   );
   return (
-    <dialog ref={dialog} className="sheet" onClose={close}>
+    <dialog
+      ref={dialog}
+      className="sheet"
+      aria-label={m?.series || item.title}
+      onClose={close}
+    >
+      <div
+        className="sheetScene"
+        style={{ backgroundImage: "url(" + artwork(item) + ")" }}
+      />
       <button className="close" aria-label="Cerrar ficha" onClick={close}>
         <X />
       </button>
-      <small>{item.library}</small>
-      <h2>{item.meta?.series || item.title}</h2>
-      <p>
-        {[
-          item.meta?.year,
-          ...(item.meta?.genres || []),
-          item.meta?.height && item.meta.height + "p",
-          item.meta?.codec?.toUpperCase(),
-        ]
-          .filter(Boolean)
-          .join(" · ")}
-      </p>
-      {m?.logo && (
-        <img
-          className="mark"
-          alt=""
-          src={"/assets-media/" + item.id + ".logo.png"}
-        />
-      )}
-      <p>{m?.showPlot || m?.overview}</p>
-      {versions.length > 1 && (
-        <select
-          aria-label="Versión"
-          value={item.id}
-          onChange={(e) => pick(e.target.value)}
-        >
-          {versions.map((i) => (
-            <option key={i.id} value={i.id}>
-              {i.meta?.height}p · {i.folder}/{i.filename}
-            </option>
-          ))}
-        </select>
-      )}
-      {copies.length > 0 && (
-        <details>
-          <summary>Posibles duplicados · {copies.length}</summary>
-          {copies.map((i) => (
-            <p key={i.id}>
-              {i.folder}/{i.filename}
-            </p>
-          ))}
-        </details>
-      )}
-      <div className="actions">
-        <button className="primary" onClick={() => play(target)}>
-          <Play size={18} />
-          {target.time ? "Continuar" : "Reproducir"}
-        </button>
-        <button
-          aria-label="Favorito"
-          aria-pressed={item.favorite}
-          onClick={() => favorite(item)}
-        >
-          <Heart fill={item.favorite ? "var(--red)" : "none"} />
-        </button>
-      </div>
-      {!list.length && watched(item)}
-      {admin && !list.length && (
-        <Guidance
-          key={item.id}
-          age={item.age}
-          markers={item.markers}
-          onSave={(d) => edit(item, d)}
-        />
-      )}
-      {m?.trailer && (
-        <a
-          className="trailer"
-          target="_blank"
-          rel="noreferrer"
-          href={"https://www.youtube.com/watch?v=" + m.trailer}
-        >
-          Ver tráiler ↗
-        </a>
-      )}
-      <details>
-        <summary>Mi lista y colecciones</summary>
-        {item.lists.map((l) => (
-          <button
-            key={l}
-            onClick={() => edit(item, { collection: l, remove: true })}
-          >
-            {l} ×
-          </button>
-        ))}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            edit(item, {
-              collection: new FormData(e.currentTarget).get("collection"),
-            });
-          }}
-        >
-          <input
-            aria-label="Colección"
-            name="collection"
-            required
-            maxLength={60}
-            defaultValue="Mi lista"
-            list="saved"
-          />
-          <datalist id="saved">
-            {[...new Set(items.flatMap((i) => i.lists))].map((l) => (
-              <option key={l}>{l}</option>
-            ))}
-          </datalist>
-          <button>Añadir</button>
-        </form>
-      </details>
-      <details>
-        <summary>Créditos y archivo</summary>
-        {[
-          ["Reparto", m?.cast?.join(", ")],
-          ["Dirección o creación", m?.directors?.join(", ")],
-          ["Producción", m?.studios?.join(", ")],
-          ["Saga", m?.saga],
-          ["Álbum", m?.album],
-          ["Archivo", item.folder + "/" + item.filename],
-          ["ID", m?.identity],
-        ].map(
-          ([label, value]) =>
-            value && (
-              <p key={label}>
-                {label} · {value}
-              </p>
-            ),
-        )}
-        {admin && !m?.music && item.kind !== "personal" && (
-          <form
-            key={item.id}
-            onSubmit={(e) => {
-              e.preventDefault();
-              edit(item, {
-                external: new FormData(e.currentTarget).get("external"),
-              });
-            }}
-          >
-            <p>
-              Identificador de{" "}
-              {list.length ? "la serie para este episodio" : "la película"}.
-              Requiere TMDB_TOKEN. Déjalo vacío para volver a automático.
-            </p>
-            <input
-              name="external"
-              aria-label="Identificador"
-              defaultValue={item.external || ""}
-              pattern="(tmdb:|tt)[0-9]{1,12}"
-              placeholder="tmdb:123 o tt1234567"
-            />
-            <button>Corregir</button>
-          </form>
-        )}
-        {m?.matched === false && <p>No se obtuvo una coincidencia en TMDB.</p>}
-      </details>
-      <small role="status">{message}</small>
-      {list.length > 0 && (
-        <>
-          <select
-            aria-label="Temporada"
-            value={season}
-            onChange={(e) => change(+e.target.value)}
-          >
-            {[...new Set(list.map((i) => i.meta?.season ?? 1))].map((s) => (
-              <option value={s} key={s}>
-                {s ? "Temporada " + s : "Especiales"}
-              </option>
-            ))}
-          </select>
-          {cover && (
+      <div className="sheetBody">
+        <div className="sheetIntro">
+          <small>
+            {item.library}
+            {item.age != null ? " · " + item.age + "+" : ""}
+          </small>
+          <h2>{item.meta?.series || item.title}</h2>
+          <p>
+            {[
+              item.meta?.year,
+              ...(item.meta?.genres || []),
+              item.meta?.height && item.meta.height + "p",
+              item.meta?.codec?.toUpperCase(),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+          {m?.logo && (
             <img
-              className="seasonArt"
+              className="mark"
               alt=""
-              src={"/assets-media/" + cover.id + ".season.jpg"}
+              src={"/assets-media/" + item.id + ".logo.png"}
             />
           )}
-          {!!gaps.length && <p>Faltan episodios · {gaps.join(", ")}</p>}
-          {chosen.map((i) => (
-            <div key={i.id}>
-              <button className="episode" key={i.id} onClick={() => play(i)}>
-                <Play size={16} />
-                <div>
-                  {i.title}
-                  <p>{i.meta?.overview}</p>
-                  <footer>
-                    {details(i)}{" "}
-                    {i.time > 0 ? " · En curso" : i.updated ? " · Visto" : ""}
-                  </footer>
-                </div>
+          <p>{m?.showPlot || m?.overview}</p>
+          {versions.length > 1 && (
+            <select
+              aria-label="Versión"
+              value={item.id}
+              onChange={(e) => pick(e.target.value)}
+            >
+              {versions.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.meta?.height}p · {i.folder}/{i.filename}
+                </option>
+              ))}
+            </select>
+          )}
+          {copies.length > 0 && (
+            <details>
+              <summary>Posibles duplicados · {copies.length}</summary>
+              {copies.map((i) => (
+                <p key={i.id}>
+                  {i.folder}/{i.filename}
+                </p>
+              ))}
+            </details>
+          )}
+          <div className="actions">
+            <button className="primary" onClick={() => play(target)}>
+              <Play size={18} />
+              {target.time ? "Continuar" : "Reproducir"}
+            </button>
+            <button
+              aria-label="Favorito"
+              aria-pressed={item.favorite}
+              onClick={() => favorite(item)}
+            >
+              <Heart fill={item.favorite ? "var(--red)" : "none"} />
+            </button>
+          </div>
+        </div>
+        <Credits item={item} explore={explore} />
+        <div className="sheetExtra">
+          {!list.length && watched(item)}
+          {admin && !list.length && (
+            <Guidance
+              key={item.id}
+              age={item.age}
+              markers={item.markers}
+              onSave={(d) => edit(item, d)}
+            />
+          )}
+          {m?.trailer && (
+            <a
+              className="trailer"
+              target="_blank"
+              rel="noreferrer"
+              href={"https://www.youtube.com/watch?v=" + m.trailer}
+            >
+              Ver tráiler ↗
+            </a>
+          )}
+          <details>
+            <summary>Mi lista y colecciones</summary>
+            {item.lists.map((l) => (
+              <button
+                key={l}
+                onClick={() => edit(item, { collection: l, remove: true })}
+              >
+                {l} ×
               </button>
-              {watched(i)}
-              {admin && (
-                <Guidance
-                  age={i.age}
-                  markers={i.markers}
-                  onSave={(d) => edit(i, d)}
+            ))}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                edit(item, {
+                  collection: new FormData(e.currentTarget).get("collection"),
+                });
+              }}
+            >
+              <input
+                aria-label="Colección"
+                name="collection"
+                required
+                maxLength={60}
+                defaultValue="Mi lista"
+                list="saved"
+              />
+              <datalist id="saved">
+                {[...new Set(items.flatMap((i) => i.lists))].map((l) => (
+                  <option key={l}>{l}</option>
+                ))}
+              </datalist>
+              <button>Añadir</button>
+            </form>
+          </details>
+          <details>
+            <summary>Créditos y archivo</summary>
+            {[
+              ["Saga", m?.saga],
+              ["Álbum", m?.album],
+              ["Archivo", item.folder + "/" + item.filename],
+              ["ID", m?.identity],
+            ].map(
+              ([label, value]) =>
+                value && (
+                  <p key={label}>
+                    {label} · {value}
+                  </p>
+                ),
+            )}
+            {admin && !m?.music && item.kind !== "personal" && (
+              <form
+                key={item.id}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  edit(item, {
+                    external: new FormData(e.currentTarget).get("external"),
+                  });
+                }}
+              >
+                <p>
+                  Identificador de{" "}
+                  {list.length ? "la serie para este episodio" : "la película"}.
+                  Requiere TMDB_TOKEN. Déjalo vacío para volver a automático.
+                </p>
+                <input
+                  name="external"
+                  aria-label="Identificador"
+                  defaultValue={item.external || ""}
+                  pattern="(tmdb:|tt)[0-9]{1,12}"
+                  placeholder="tmdb:123 o tt1234567"
+                />
+                <button>Corregir</button>
+              </form>
+            )}
+            {m?.matched === false && (
+              <p>No se obtuvo una coincidencia en TMDB.</p>
+            )}
+          </details>
+          <small role="status">{message}</small>
+          {list.length > 0 && (
+            <>
+              <select
+                aria-label="Temporada"
+                value={season}
+                onChange={(e) => change(+e.target.value)}
+              >
+                {[...new Set(list.map((i) => i.meta?.season ?? 1))].map((s) => (
+                  <option value={s} key={s}>
+                    {s ? "Temporada " + s : "Especiales"}
+                  </option>
+                ))}
+              </select>
+              {cover && (
+                <img
+                  className="seasonArt"
+                  alt=""
+                  src={"/assets-media/" + cover.id + ".season.jpg"}
                 />
               )}
-            </div>
-          ))}
-        </>
-      )}
-      {!list.length && (
-        <p>
-          {details(item)}
-          <br />
-          Audio · {item.meta?.audio.join(", ") || "Sin datos"}
-        </p>
-      )}
+              {!!gaps.length && <p>Faltan episodios · {gaps.join(", ")}</p>}
+              {chosen.map((i) => (
+                <div key={i.id}>
+                  <button
+                    className="episode"
+                    key={i.id}
+                    onClick={() => play(i)}
+                  >
+                    <Play size={16} />
+                    <div>
+                      {i.title}
+                      <p>{i.meta?.overview}</p>
+                      <footer>
+                        {details(i)}{" "}
+                        {i.time > 0
+                          ? " · En curso"
+                          : i.updated
+                            ? " · Visto"
+                            : ""}
+                      </footer>
+                    </div>
+                  </button>
+                  {watched(i)}
+                  {admin && (
+                    <Guidance
+                      age={i.age}
+                      markers={i.markers}
+                      onSave={(d) => edit(i, d)}
+                    />
+                  )}
+                </div>
+              ))}
+            </>
+          )}
+          {!list.length && (
+            <p>
+              {details(item)}
+              <br />
+              Audio · {item.meta?.audio.join(", ") || "Sin datos"}
+            </p>
+          )}
+        </div>
+        <Shelf
+          rail
+          group
+          label="También te puede gustar"
+          entries={related}
+          select={(i) => pick(i.id)}
+        />
+      </div>
     </dialog>
   );
 }
@@ -962,6 +1100,31 @@ function Library({
     const t = setInterval(refresh, 30000);
     return () => clearInterval(t);
   }, []);
+  const [searching, search] = useState(false);
+  const [field, scope] = useState<Field>("all"),
+    [exact, precise] = useState(false),
+    [year, chooseYear] = useState(""),
+    [order, sortBy] = useState("title");
+  function resetFilters() {
+    setRoot("");
+    setGenre("");
+    setCollection("");
+    chooseYear("");
+    sortBy("title");
+    scope("all");
+    precise(false);
+    Q("");
+  }
+  function explore(role: Role, name: string) {
+    inspect("");
+    resetFilters();
+    T(0);
+    search(true);
+    scope(role);
+    Q(name);
+    precise(true);
+    window.scrollTo(0, 0);
+  }
   const [root, setRoot] = useState(""),
     [collection, setCollection] = useState(""),
     [genre, setGenre] = useState(""),
@@ -970,6 +1133,10 @@ function Library({
   const selected = all.find((i) => i.id === picked);
   const roots = Array.from(new Map(all.map((i) => [i.library, i.library])));
   const genres = [...new Set(all.flatMap((i) => i.meta?.genres || []))].sort();
+  const hit = matches(query, field, exact);
+  const years = [...new Set(all.map((i) => i.meta?.year).filter(Boolean))]
+    .sort()
+    .reverse();
   const filtered = all
     .filter(
       (i) =>
@@ -984,26 +1151,17 @@ function Library({
         (!root || root === "/" + i.library) &&
         (!collection || collections(i).includes(collection)) &&
         (!genre || i.meta?.genres?.includes(genre)) &&
-        [
-          i.title,
-          i.folder,
-          i.meta?.artist,
-          i.meta?.album,
-          ...(i.meta?.cast || []),
-          ...(i.meta?.directors || []),
-          i.meta?.series,
-          i.library,
-          i.meta?.year,
-          ...(i.meta?.genres || []),
-        ]
-          .join(" ")
-          .toLowerCase()
-          .includes(query.toLowerCase()),
+        (!year || i.meta?.year === year) &&
+        hit(i),
     )
     .sort((a, b) =>
-      tab === 3 || tab === 4
-        ? b.updated - a.updated
-        : a.title.localeCompare(b.title, "es", { numeric: true }),
+      searching && order === "year"
+        ? Number(b.meta?.year || 0) - Number(a.meta?.year || 0)
+        : searching && order === "added"
+          ? b.added - a.added
+          : tab === 3 || tab === 4
+            ? b.updated - a.updated
+            : a.title.localeCompare(b.title, "es", { numeric: true }),
     );
   const playing = filtered
     .filter((i) => i.time > 0)
@@ -1031,15 +1189,31 @@ function Library({
       E("No se pudo guardar el favorito");
     }
   }
-  const [searching, search] = useState(false);
+
   const [busy, spin] = useState(false);
   const populated = !!items?.length && !current;
   const history = all
     .filter((i) => i.updated)
     .sort((a, b) => b.updated - a.updated);
-  const seed = history.find((i) => i.meta?.genres?.length);
+  const recommendations = React.useMemo(
+    () =>
+      ranked(
+        collapse(all),
+        collapse([...history, ...all.filter((i) => i.favorite && !i.updated)]),
+        versionKey,
+        true,
+      ),
+    [items],
+  );
+
   const featured =
-    !collection && tab === 0 && !query && !root && !genre && !!filtered.length;
+    !searching &&
+    !collection &&
+    tab === 0 &&
+    !query &&
+    !root &&
+    !genre &&
+    !!filtered.length;
   return (
     <main>
       <header>
@@ -1055,10 +1229,7 @@ function Library({
                 aria-pressed={tab === n}
                 onClick={() => {
                   T(n);
-                  setRoot("");
-                  setGenre("");
-                  setCollection("");
-                  Q("");
+                  resetFilters();
                   search(false);
                 }}
               >
@@ -1074,8 +1245,9 @@ function Library({
                 aria-label="Buscar"
                 aria-expanded={searching}
                 onClick={() => {
+                  T(0);
+                  resetFilters();
                   search(!searching);
-                  Q("");
                 }}
               >
                 {searching ? <X /> : <Search />}
@@ -1100,13 +1272,16 @@ function Library({
           <input
             autoFocus
             type="search"
-            aria-label="Buscar título o carpeta"
-            placeholder="Buscar título o carpeta"
+            aria-label="Búsqueda global"
+            placeholder="Título, actor, director, productora, género…"
             value={query}
-            onChange={(e) => Q(e.target.value)}
+            onChange={(e) => {
+              precise(false);
+              Q(e.target.value);
+            }}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
-                Q("");
+                resetFilters();
                 search(false);
               }
             }}
@@ -1156,10 +1331,54 @@ function Library({
         ) : (
           <>
             {featured && visible("hero") && (
-              <Hero entries={showcase} play={play} />
+              <Hero entries={showcase} play={play} inspect={inspect} />
             )}
             <div className="library" key={tab}>
+              {searching && (
+                <div className="searchHead">
+                  <small>{exact ? fields[field] : "Búsqueda global"}</small>
+                  <h2>{exact ? query : "Explora tu biblioteca"}</h2>
+                </div>
+              )}
               <div className="filters">
+                {searching && (
+                  <>
+                    <select
+                      aria-label="Buscar en"
+                      value={field}
+                      onChange={(e) => {
+                        scope(e.target.value as Field);
+                        precise(false);
+                      }}
+                    >
+                      {Object.entries(fields).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Año"
+                      value={year}
+                      onChange={(e) => chooseYear(e.target.value)}
+                    >
+                      <option value="">Todos los años</option>
+                      {years.map((y) => (
+                        <option key={y}>{y}</option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Ordenar"
+                      value={order}
+                      onChange={(e) => sortBy(e.target.value)}
+                    >
+                      <option value="title">Título A–Z</option>
+                      <option value="year">Año más reciente</option>
+                      <option value="added">Últimos añadidos</option>
+                    </select>
+                    <button onClick={resetFilters}>Limpiar</button>
+                  </>
+                )}
                 <select
                   aria-label="Biblioteca"
                   value={root}
@@ -1200,6 +1419,14 @@ function Library({
                   {all.filter((i) => i.favorite).length} favoritos
                 </p>
               )}
+              {searching && !exact && (
+                <Suggestions
+                  items={filtered}
+                  field={field}
+                  query={query}
+                  explore={explore}
+                />
+              )}
               {!filtered.length && <p>Sin resultados</p>}
               {featured ? (
                 <>
@@ -1220,23 +1447,12 @@ function Library({
                       select={(i) => inspect(i.id)}
                     />
                   )}
-                  {visible("recommend") && seed && (
+                  {visible("recommend") && (
                     <Shelf
                       rail
                       group
-                      label={
-                        "Porque viste " + (seed.meta?.series || seed.title)
-                      }
-                      entries={collapse(
-                        filtered.filter(
-                          (i) =>
-                            !i.updated &&
-                            versionKey(i) !== versionKey(seed) &&
-                            i.meta?.genres?.some((g) =>
-                              seed.meta?.genres?.includes(g),
-                            ),
-                        ),
-                      ).slice(0, 16)}
+                      label="Para ti"
+                      entries={recommendations}
                       select={(i) => inspect(i.id)}
                     />
                   )}
@@ -1288,15 +1504,23 @@ function Library({
                 </>
               ) : (
                 <Shelf
-                  label={query ? "Resultados" : tabs[tab]}
-                  group={tab === 2}
-                  entries={tab <= 2 ? collapse(filtered) : filtered}
+                  label={searching ? "Resultados" : tabs[tab]}
+                  group={tab === 2 || (searching && !query)}
+                  entries={
+                    searching && query
+                      ? filtered
+                      : tab <= 2
+                        ? collapse(filtered)
+                        : filtered
+                  }
                   select={tab === 3 ? play : (i) => inspect(i.id)}
                 />
               )}
             </div>
             {selected && (
               <TitleSheet
+                key={selected.id}
+                explore={explore}
                 admin={profile === 1}
                 update={refresh}
                 pick={inspect}

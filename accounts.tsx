@@ -534,7 +534,7 @@ export function Access({
             cineorbe
           </strong>
           <form
-            className="signin"
+            className={setup ? "signin" : "signin picker"}
             onSubmit={(e) => {
               e.preventDefault();
               const data = Object.fromEntries(new FormData(e.currentTarget));
@@ -564,25 +564,29 @@ export function Access({
                 </label>
               </>
             ) : (
-              <label>
-                <span className="loginAvatar">
-                  <Avatar n={account?.avatar || 0} />
-                  Cuenta
-                </span>
-                <select
-                  name="id"
-                  value={selected}
-                  onChange={(e) => choose(+e.target.value)}
-                >
-                  {profiles
-                    .filter((p) => p.enabled)
-                    .map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                </select>
-              </label>
+              <div className="people" role="radiogroup" aria-label="Cuenta">
+                {profiles
+                  .filter((p) => p.enabled)
+                  .map((p) => (
+                    <label key={p.id} className="person">
+                      <input
+                        type="radio"
+                        name="id"
+                        value={p.id}
+                        checked={p.id === selected}
+                        onChange={() => {
+                          choose(p.id);
+                          E("");
+                        }}
+                      />
+                      <span>
+                        <Avatar n={p.avatar} />
+                      </span>
+                      <b>{p.name}</b>
+                      {p.pin && <em>PIN</em>}
+                    </label>
+                  ))}
+              </div>
             )}
             {setup && session.keyRequired && (
               <label>
