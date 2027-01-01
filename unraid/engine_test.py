@@ -9,7 +9,7 @@ import tempfile
 import time
 from playwright.sync_api import sync_playwright
 
-IMAGE = os.getenv("TEST_IMAGE", "cineorbe:engine-1.0")
+IMAGE = os.getenv("TEST_IMAGE", "cineorbe:engine-1.1")
 FIRST_IMAGE = os.getenv("UPGRADE_FROM", IMAGE)
 
 
@@ -29,6 +29,9 @@ def wait_for(check, seconds=90):
 def fixtures(root):
     films = root / "Movies"
     series = root / "TV" / "Exploradores" / "Season 01"
+    music=root/"Music"
+    music.mkdir()
+    subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","anullsrc","-t","30","-metadata","title=Alba","-metadata","artist=Norte","-metadata","track=3/9",str(music/"03.flac")],check=True)
     films.mkdir()
     series.mkdir(parents=True)
     clip = films / "Cumbre.webm"
@@ -55,6 +58,7 @@ def test(root, browser):
                        "--security-opt","no-new-privileges","--cap-drop","ALL",
                        "-p","127.0.0.1::8080","-v",config+":/config","-v","/cache",
                        "-v",str(root/"Movies")+":/media/Peliculas:ro",
+                       "-v",str(root/"Music")+":/media/Musica:ro",
                        "-v",str(root/"TV")+":/media/Series:ro",FIRST_IMAGE if first else IMAGE)
             try:
                 url="http://"+docker("port",cid,"8080/tcp")
@@ -69,7 +73,7 @@ def test(root, browser):
                 page.locator("input[name=password]").fill(password)
                 page.locator(".signin button").click()
                 page.get_by_label("Administración").wait_for()
-                wait_for(lambda: api.get(url+"/api/admin").json()["ready"]==7)
+                wait_for(lambda: api.get(url+"/api/admin").json()["ready"]==8 and not api.get(url+"/api/admin").json()["scanning"])
                 items=api.get(url+"/api/library").json()
                 film=next(i for i in items if i["title"]=="Cumbre")
                 assert film["meta"]["genres"]==["Aventura"]
@@ -77,11 +81,19 @@ def test(root, browser):
                 assert api.post(url+"/api/upload/blocked.mp4",data="test").status==403
                 if not first:
                     diag=api.get(url+"/api/operations").json()
-                    assert diag["version"]=="1.0.0" and diag["readonly"]
-                    assert diag["inventory"]["files"]==7
+                    assert diag["version"]=="1.1.0" and diag["readonly"]
+                    assert diag["inventory"]["files"]==8
                     tag=api.get(url+"/api/library").headers["etag"]
                     assert api.get(url+"/api/library",headers={"If-None-Match":tag}).status==304
-                    print("Version, inventory and conditional catalog OK",flush=True)
+                    song=next(i for i in items if i["title"]=="Alba")
+                    assert song["meta"]["track"]==3 and song["kind"]=="music"
+                    page.get_by_role("button",name="Música",exact=True).click()
+                    page.get_by_text("Reproducir todo",exact=True).click()
+                    page.wait_for_function("document.querySelector('audio')?.currentTime>0")
+                    page.get_by_role("button",name="Inicio",exact=True).click()
+                    assert page.locator("audio").evaluate("el=>!el.paused")
+                    page.get_by_label("Cerrar reproductor de música").click()
+                    print("Version, inventory, conditional catalog and persistent music OK",flush=True)
                 if first:
                     assert api.post(url+"/api/libraries",data={"root":"Peliculas","label":"Cine","kind":"movie"}).ok
                     assert api.post(url+"/api/favorites/"+film["id"],data="true",headers={"Content-Type":"application/json"}).ok

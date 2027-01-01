@@ -18,6 +18,15 @@ mountpoint -q "$pool" || fail "El pool $pool no está montado. No se crearán ca
 movies=$(ask_path "Películas" "${MOVIES:-/mnt/user/MultiMedia/Peliculas}")
 tv=$(ask_path "Series" "${TV:-/mnt/user/MultiMedia/Series}")
 [[ ! "$movies" -ef "$tv" ]] || fail "Selecciona dos carpetas diferentes."
+music=${MUSIC-/mnt/user/MultiMedia/Musica}
+if [[ -d "$music" ]]; then
+    music=$(ask_path "Música" "$music")
+    [[ ! "$music" -ef "$movies" && ! "$music" -ef "$tv" ]] || fail "La ruta de música debe ser distinta."
+elif [[ -n ${MUSIC:-} ]]; then
+    fail "No existe la ruta MUSIC"
+else
+    music=""
+fi
 base="$pool/appdata/cineorbe"
 old=/mnt/user/appdata/cineorbe/config/library.db
 if [[ -f "$old" && ! -f "$base/config/library.db" ]]; then
@@ -40,6 +49,11 @@ set_path /config "$base/config"
 set_path /cache "$base/cache"
 set_path /media/Peliculas "$movies"
 set_path /media/Series "$tv"
+if [[ -n "$music" ]]; then
+    set_path /media/Musica "$music"
+else
+    sed -i '\#Target="/media/Musica"#d' "$tmp"
+fi
 for path in "$base/config" "$base/cache"; do
     if [[ ! -d "$path" ]]; then
         mkdir -p "$path"

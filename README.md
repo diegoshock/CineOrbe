@@ -6,9 +6,9 @@ Servidor multimedia doméstico con interfaz web en español. Una imagen contiene
 
 ## Unraid desde GitHub Container Registry
 
-La plantilla usa `ghcr.io/diegoshock/cineorbe:engine-1.0` para amd64. Si el paquete es privado, su propietario puede habilitar el acceso público en GitHub Packages. Una plantilla pública por sí sola no concede acceso al paquete.
+La plantilla usa `ghcr.io/diegoshock/cineorbe:engine-1.1` para amd64. Si el paquete es privado, su propietario puede habilitar el acceso público en GitHub Packages. Una plantilla pública por sí sola no concede acceso al paquete.
 
-Para actualizar una instalación 0.2 a 0.9, detén Cineorbe y haz una copia de seguridad de /config. En **Docker → Cineorbe → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-1.0` y pulsa **Apply**. Conserva el puerto 18473 y los cuatro montajes. Descargar otra vez el XML por sí solo no cambia la imagen del contenedor existente.
+Para actualizar una instalación 0.2 a 1.0, detén Cineorbe y haz una copia de seguridad de /config. En **Docker → Cineorbe → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-1.1` y pulsa **Apply**. Conserva el puerto 18473 y los montajes existentes. Para escuchar música, añade una ruta de solo lectura desde `/mnt/user/MultiMedia/Musica` hasta `/media/Musica`. Descargar otra vez el XML por sí solo no cambia la imagen del contenedor existente.
 
 En la terminal de Unraid, descarga el instalador de la plantilla y confirma las tres rutas. Pulsa Intro para aceptar cada sugerencia o escribe la ruta real del NAS.
 
@@ -16,13 +16,13 @@ En la terminal de Unraid, descarga el instalador de la plantilla y confirma las 
 curl -fsSL https://raw.githubusercontent.com/diegoshock/CineOrbe/docker-engine/unraid/install-template.sh -o /tmp/cineorbe-template.sh && bash /tmp/cineorbe-template.sh
 ```
 
-El instalador verifica que el pool esté montado y que existan las dos bibliotecas. Prepara los directorios de configuración y caché con UID 99 y GID 100 si faltan, y respalda el XML anterior antes de reemplazarlo. No modifica contenedores instalados. Para uso sin terminal interactiva puedes definir POOL, MOVIES y TV.
+El instalador verifica que el pool esté montado y que existan las dos bibliotecas. Prepara los directorios de configuración y caché con UID 99 y GID 100 si faltan, y respalda el XML anterior antes de reemplazarlo. No modifica contenedores instalados. Para uso sin terminal interactiva puedes definir POOL, MOVIES, TV y MUSIC. El instalador añade el montaje musical si existe `/mnt/user/MultiMedia/Musica`. Usa `MUSIC=""` para omitirlo o indica otra carpeta con esa variable.
 
 **Si ya tienes Cineorbe**, detén el contenedor y respalda su configuración antes de cambiar los montajes en **Docker → Cineorbe → Edit**. Si la base anterior solo está en el array, conserva el montaje anterior hasta migrarla. Evita copiar entre /mnt/user y /mnt/cache dentro del mismo recurso compartido porque pueden apuntar a los mismos archivos.
 
 En **Shares → appdata** revisa que el almacenamiento primario sea tu pool de caché y que Mover no traslade los datos al array. Esta política afecta también a otras aplicaciones. La ubicación de las imágenes y capas de Docker se gestiona globalmente en **Settings → Docker**. La plantilla solo elige dónde guardar los datos y las conversiones de Cineorbe.
 
-En **Docker → Add Container → Template**, selecciona **Cineorbe**. Ajusta las rutas de películas y series. Comprueba que el usuario 99 y grupo 100 tengan escritura en los directorios de configuración y caché. Aplica la plantilla y consulta la clave inicial.
+En **Docker → Add Container → Template**, selecciona **Cineorbe**. Ajusta las rutas de películas, series y música. Comprueba que el usuario 99 y grupo 100 tengan escritura en los directorios de configuración y caché. Aplica la plantilla y consulta la clave inicial.
 
 ```sh
 docker exec Cineorbe cat /config/setup-key
@@ -36,13 +36,14 @@ Abre `http://IP-DEL-NAS:18473` en una red de confianza. Introduce la clave inici
 | /cache | /mnt/cache/appdata/cineorbe/cache | Lectura y escritura para HLS |
 | /media/Peliculas | /mnt/user/MultiMedia/Peliculas | Solo lectura |
 | /media/Series | /mnt/user/MultiMedia/Series | Solo lectura |
+| /media/Musica | /mnt/user/MultiMedia/Musica | Solo lectura, opcional |
 
 La imagen usa UID 99 y GID 100. Si los directorios ya existen, comprueba sus permisos antes de arrancar. Guarda /config en almacenamiento local persistente compatible con bloqueos de SQLite. No uses un recurso SMB para la base. Para medios en SMB o NFS, monta primero el recurso en el host. No se necesita modo privilegiado ni acceso al socket Docker.
 
 ## Construcción opcional para desarrollo
 
 ```sh
-docker build -t cineorbe:engine-1.0 'https://github.com/diegoshock/CineOrbe.git#docker-engine'
+docker build -t cineorbe:engine-1.1 'https://github.com/diegoshock/CineOrbe.git#docker-engine'
 ```
 
 La etiqueta local sirve para el script de pruebas y para `unraid/run.sh`. La plantilla XML descarga la imagen de GHCR directamente.
@@ -59,7 +60,7 @@ docker run -d --name Cineorbe --restart unless-stopped --init \
   -v /srv/cineorbe/cache:/cache \
   -v /srv/movies:/media/Peliculas:ro \
   -v /srv/tv:/media/Series:ro \
-  cineorbe:engine-1.0
+  cineorbe:engine-1.1
 ```
 
 El primer inicio también requiere la clave de /config/setup-key. No expongas el puerto directamente a Internet. Usa una VPN o un proxy con TLS. Para cookies exclusivas de HTTPS define CINEORBE_SECURE=1. Las sesiones duran 12 horas. La cuenta administradora puede crear usuarios, asignar una biblioteca o todas y cambiar contraseñas. Editar una cuenta revoca sus sesiones. El acceso por carpeta se combina con el límite de edad opcional.
@@ -86,6 +87,16 @@ Cada carpeta inmediata bajo /media es una biblioteca. En el engranaje de adminis
 - MP4, MKV, WebM, MOV, AVI y M4V. Usa nombres S01E02 o 1x02. Para cada episodio se admite un NFO y un WebVTT del mismo nombre. También se leen movie.nfo, tvshow.nfo y JPEG con sufijos -poster y -fanart.
 - El inventario se actualiza al inicio y cada 900 segundos por defecto. SCAN_INTERVAL admite de 30 a 86400 segundos. **Analizar ahora** solicita un inventario adicional. **Actualizar fichas** vuelve a generar los metadatos. No se siguen enlaces simbólicos. Si falla el recorrido, se conserva el inventario anterior.
 - TMDB_TOKEN es opcional. Si lo configuras, el servidor puede enviar títulos de las bibliotecas a TMDB para completar fichas y arte. Se omite el modo Personal. Configura el tipo antes de activar el token si tienes vídeos privados. Sin token se usan los archivos locales y fotogramas. Este producto utiliza la API de TMDB pero no está respaldado ni certificado por TMDB.
+## Música y reproducción remota en Engine 1.1
+
+En Unraid, abre **Docker → Cineorbe → Edit → Add another Path, Port, Variable, Label or Device**. Elige **Path**, indica `/media/Musica` en **Container Path** y `/mnt/user/MultiMedia/Musica` en **Host Path**. Selecciona **Read Only** y aplica los cambios. La plantilla ya incluye este montaje para instalaciones nuevas. Comprueba los permisos de los perfiles antes de añadir contenido.
+
+- En **Música**, filtra por artista, álbum, género o colección. La fila de portadas muestra hasta 36 álbumes y el selector incluye todos. Los álbumes se agrupan por nombre y artista del álbum y se ordenan por disco y pista. Se leen las etiquetas del archivo y las carátulas incrustadas o locales, incluidas `cover.jpg` y `folder.jpg`.
+- Pulsa una canción para iniciar la selección desde esa pista. El botón de añadir incorpora una pista a la cola sin duplicarla. Si todavía no hay cola, empieza a sonar. Pulsa el título del minirreproductor para reordenar o retirar canciones. Puedes mezclar la selección o repetir la cola.
+- **Favoritas** y **Sin escuchar** usan la actividad de tu perfil. **Últimas escuchas** y **Recién añadidas** muestran hasta 50 pistas. Una pista se considera escuchada al iniciar la reproducción. Abre su ficha para añadirla a una colección personal.
+- El minirreproductor sigue sonando mientras navegas y se pausa al abrir un vídeo. Al recargar, la cola y la posición vuelven en pausa en la misma pestaña y perfil si el almacenamiento de sesión está disponible. La cola no se sincroniza entre dispositivos. Cerrar el reproductor descarta la cola.
+- **Transmitir** usa el selector de reproducción remota del navegador para audio y vídeo. No se crean enlaces públicos ni se incluye un receptor propio de Google Cast. Si Chromecast no aparece o no puede abrir un archivo protegido por sesión, usa **Transmitir → Fuentes → Transmitir pestaña** desde Chrome de escritorio. El navegador y el receptor deben estar en la misma red. La disponibilidad depende del navegador, la conexión segura y el formato del archivo.
+
 ## Rendimiento y administración en Engine 1.0
 
 La primera consulta descarga el catálogo permitido del perfil. Las siguientes envían la etiqueta de la última versión recibida. Si sigue vigente, el servidor responde con HTTP 304 sin repetir los datos. La comprobación automática se hace cada 30 segundos con la pestaña visible y al volver a ella. Un cambio en la biblioteca, la actividad o las tendencias puede requerir una nueva descarga completa.
@@ -204,8 +215,10 @@ Para migrar desde la versión de perfiles, copia el contenido del antiguo data/ 
 
 ## Verificación para desarrollo
 
+- `python3 music_test.py` utiliza FLAC silenciosos y comprueba orden, filtros, cola, reproducción continua, recarga, permisos, vista móvil y la llamada al selector remoto simulado. La reproducción en un Chromecast físico requiere una prueba independiente.
+
 - Tras compilar el servidor y la interfaz, ejecuta `python3 scale_test.py` para probar 5.000 fichas sintéticas en una base temporal. Comprueba las actualizaciones sin cambios, el marcado de favoritos, la navegación, la búsqueda y la conservación del catálogo ante un montaje vacío. No mide la velocidad de lectura de discos ni la transcodificación en un NAS real.
 
 - `python3 unraid/engine_test.py` comprueba la imagen local con tres contenedores sucesivos, almacenamiento temporal y una biblioteca de prueba. En el equipo de pruebas requiere Docker Engine, FFmpeg, Chromium y Playwright para Python.
-- Para ensayar una actualización con dos imágenes ya descargadas, usa `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-0.9 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-1.0 python3 unraid/engine_test.py`.
+- Para ensayar una actualización con dos imágenes ya descargadas, usa `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-1.0 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-1.1 python3 unraid/engine_test.py`.
 - Para probar el código fuera de la imagen, ejecuta `npm ci`, `npm run build`, `cargo build --locked`, `npm test`, `python3 playback_test.py`, `python3 metadata_test.py`, `python3 operations_test.py`, `python3 browser_test.py`, `python3 discovery_test.py` y `python3 series_test.py` desde la raíz. Se necesitan Node 24, Rust estable, un compilador C, Python 3, FFmpeg, FFprobe, curl y OpenSSL. Ejecuta las pruebas en serie porque comparten el puerto local 8080.
