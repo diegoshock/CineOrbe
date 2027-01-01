@@ -1,3 +1,4 @@
+import { Security } from "./security";
 import React, { useEffect, useState, useRef } from "react";
 import {
   Play,
@@ -205,6 +206,7 @@ function Preferences({
   const ref = useRef<HTMLDialogElement>(null);
   const [form, set] = useState(options),
     [error, fail] = useState("");
+  const [security, showSecurity] = useState(false);
   const patch = (p: Partial<Options>) => set({ ...form, ...p });
   return (
     <>
@@ -221,6 +223,7 @@ function Preferences({
       </button>
       <dialog
         className="prefs"
+        onClose={() => showSecurity(false)}
         ref={ref}
         style={
           {
@@ -240,6 +243,13 @@ function Preferences({
           <Palette size={16} /> Mi perfil
         </small>
         <h2>Personalizar</h2>
+        <button
+          aria-expanded={security}
+          onClick={() => showSecurity(!security)}
+        >
+          Seguridad y sesiones
+        </button>
+        {security && <Security />}
         <h3>Avatar</h3>
         <div className="choices">
           {icons.map((_, n) => (

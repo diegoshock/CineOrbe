@@ -1,3 +1,4 @@
+import { Invite } from "./security";
 import { Operations } from "./operations";
 import { Avatar } from "./experience";
 import React, { useState, useEffect, useRef } from "react";
@@ -5,6 +6,7 @@ import { LogOut, Settings, Upload, ArrowRight, X } from "lucide-react";
 type Account = {
   avatar: number;
   pin: boolean;
+  mfa: boolean;
   limit: number | null;
   id: number;
   name: string;
@@ -60,7 +62,7 @@ async function request(path: string, body?: unknown) {
     throw Error(
       (
         {
-          401: "Contraseña o PIN incorrectos.",
+          401: "Comprueba la contraseña, el PIN y el segundo factor.",
           403: "Comprueba la clave inicial en /config/setup-key.",
           409: "El nombre ya está en uso.",
           429: "Espera un minuto antes de reintentar.",
@@ -187,6 +189,7 @@ function Admin({
       <small>Administración</small>
       <h2>Tu servidor</h2>
       <Operations />
+      {stats && <Invite folders={stats.folders} />}
       {stats && (
         <div className="stats">
           <div>
@@ -492,6 +495,7 @@ export function Access({
     open: () => void,
   ) => React.ReactNode;
 }) {
+  const [joining, join] = useState(false);
   const [selected, choose] = useState(1);
   const [session, S] = useState<Session>(),
     [admin, A] = useState(false),
@@ -513,6 +517,14 @@ export function Access({
     B(true);
     E("");
     try {
+      if (path === "redeem") {
+        const id = await (await request(path, data)).json();
+        await update();
+        choose(id);
+        join(false);
+        E("Cuenta creada. Ingresa tu contraseña.");
+        return;
+      }
       await request(path, data);
       localStorage.setItem("cineorbe.auth", String(Date.now()));
       await update();
@@ -538,7 +550,7 @@ export function Access({
             onSubmit={(e) => {
               e.preventDefault();
               const data = Object.fromEntries(new FormData(e.currentTarget));
-              authenticate(setup ? "setup" : "login", {
+              authenticate(setup ? "setup" : joining ? "redeem" : "login", {
                 ...data,
                 id: Number(data.id),
               });
@@ -546,7 +558,18 @@ export function Access({
           >
             <small>{setup ? "Primer inicio" : "Tu biblioteca"}</small>
             <h2>{setup ? "Configura Cineorbe" : "¿Quién va a ver?"}</h2>
-            {setup ? (
+            {joining ? (
+              <>
+                <label>
+                  Código de invitación
+                  <input required name="code" autoComplete="off" />
+                </label>
+                <label>
+                  Tu nombre
+                  <input required name="name" maxLength={32} />
+                </label>
+              </>
+            ) : setup ? (
               <>
                 <p>
                   Crea la cuenta administradora. Después podrás organizar
@@ -594,8 +617,24 @@ export function Access({
                 <input name="key" type="password" required autoComplete="off" />
               </label>
             )}
-            <Password key={selected} login={!setup} />
-            {!setup && account?.pin && (
+            <Password
+              key={joining ? "new" : selected}
+              login={!setup && !joining}
+            />
+            {!joining && !setup && account?.mfa && (
+              <label>
+                Segundo factor o recuperación
+                <input
+                  key={selected}
+                  name="otp"
+                  type="password"
+                  required
+                  autoComplete="one-time-code"
+                  maxLength={32}
+                />
+              </label>
+            )}
+            {!joining && !setup && account?.pin && (
               <label>
                 PIN de perfil
                 <input
@@ -611,9 +650,28 @@ export function Access({
             )}
             <div role="alert">{error}</div>
             <button type="submit" disabled={busy}>
-              {busy ? "Un momento…" : setup ? "Crear administrador" : "Entrar"}
+              {busy
+                ? "Un momento…"
+                : setup
+                  ? "Crear administrador"
+                  : joining
+                    ? "Aceptar invitación"
+                    : "Entrar"}
               <ArrowRight size={18} />
             </button>
+            {!setup && (
+              <button
+                type="button"
+                onClick={() => {
+                  join(!joining);
+                  E("");
+                }}
+              >
+                {joining
+                  ? "Volver al inicio de sesión"
+                  : "Tengo una invitación"}
+              </button>
+            )}
           </form>
         </article>
       </main>

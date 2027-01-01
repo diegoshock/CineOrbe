@@ -378,11 +378,7 @@ async fn upload(
     Ok(())
 }
 
-#[tokio::main]
-async fn main() {
-    for d in ["media", "data/assets", "cache/hls"] {
-        std::fs::create_dir_all(d).unwrap()
-    }
+fn init_schema() {
     db().unwrap()
         .execute_batch(
             "BEGIN IMMEDIATE;
@@ -398,6 +394,13 @@ COMMIT;",
         .unwrap();
     accounts::init(&db().unwrap());
     catalog::init();
+}
+#[tokio::main]
+async fn main() {
+    for d in ["media", "data/assets", "cache/hls"] {
+        std::fs::create_dir_all(d).unwrap()
+    }
+    init_schema();
     ops::init();
     tokio::spawn(ops::monitor());
     tokio::spawn(ops::timers());
@@ -432,7 +435,12 @@ COMMIT;",
         .route("/media/{id}/{kind}", get(stream))
         .route("/assets-media/{file}", get(asset))
         .route("/hls/{dir}/{file}", get(segment))
+        .route(
+            "/api/security",
+            get(accounts::devices).post(accounts::security),
+        )
         .route_layer(axum::middleware::from_fn(accounts::protect))
+        .route("/api/redeem", post(accounts::redeem))
         .route("/api/session", get(accounts::state))
         .route("/api/setup", post(accounts::setup))
         .route("/api/login", post(accounts::login))
@@ -449,6 +457,12 @@ COMMIT;",
                     return StatusCode::FORBIDDEN.into_response();
                 }
                 let mut res = next.run(req).await;
+                if env::var("CINEORBE_SECURE").as_deref() == Ok("1") {
+                    res.headers_mut().insert(
+                        "strict-transport-security",
+                        "max-age=86400".parse().unwrap(),
+                    );
+                }
                 res.headers_mut()
                     .insert("x-content-type-options", "nosniff".parse().unwrap());
                 res.headers_mut()

@@ -127,7 +127,7 @@ def test(pw):
         expect(cap).to_have_value("720")
         assert read()["ceiling"] == 720
         page.locator(".diagnostics summary").click()
-        expect(page.locator(".diagnostics")).to_contain_text("Cineorbe 1.6.0")
+        expect(page.locator(".diagnostics")).to_contain_text("Cineorbe 1.7.0")
         if dest := os.getenv("CAPTURE_DIR"):
             page.wait_for_timeout(500)
             page.screenshot(path=Path(dest) / "diagnostico-14.png")
@@ -151,6 +151,8 @@ def test(pw):
         with sqlite3.connect("data/backups/" + name) as c:
             assert not c.execute("select count(*) from sessions").fetchone()[0]
             assert not c.execute("select count(*) from devices").fetchone()[0]
+            # Simulate a snapshot from before second-factor enrollment existed.
+            c.executescript("DROP TRIGGER clear_enrollment; DROP TABLE enrollment; DROP TABLE factors; DROP TABLE invitation;")
         assert command("restore", name="../library.db").status == 400
         assert command("restore", name=name).ok
         assert command("undo").ok and not read()["pending"]

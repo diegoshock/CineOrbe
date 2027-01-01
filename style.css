@@ -2582,3 +2582,47 @@ main:has(.musicDock:not([hidden])) {
   bottom: max(12px, env(safe-area-inset-bottom));
   background: linear-gradient(125deg, #ffffff18, #10101855);
 }
+.security {
+  margin: 18px 0;
+  padding: 18px;
+  border: var(--border);
+  border-radius: 22px;
+  background: var(--glass);
+}
+.security summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.security form,
+.security label {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+}
+.security :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+.security code {
+  display: block;
+  user-select: all;
+  overflow-wrap: anywhere;
+  background: #0006;
+  border-radius: 14px;
+  padding: 14px;
+  margin: 10px 0;
+  letter-spacing: 1px;
+}
+.security [role="status"] {
+  display: block;
+  margin-top: 8px;
+}
+.myDevice {
+  overflow-wrap: anywhere;
+  border-top: var(--border);
+  padding: 14px 0;
+}
+.myDevice p {
+  font-size: 0.84rem;
+  opacity: 0.78;
+}

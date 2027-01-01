@@ -193,6 +193,17 @@ export function Operations() {
   const { metrics: m, job, inventory } = data;
   return (
     <section className="ops">
+      {data.events.some(
+        (e) =>
+          e.level === "warn" &&
+          e.at > Date.now() / 1000 - 900 &&
+          /acceso rechazado|recuperación/.test(e.message),
+      ) && (
+        <p className="opsMessage" role="alert">
+          Aviso de seguridad · Revisa los accesos rechazados o las
+          recuperaciones de los últimos 15 minutos en el registro.
+        </p>
+      )}
       <details className="diagnostics" open={!!inventory?.errors}>
         <summary>
           <Activity /> Diagnóstico · Cineorbe {data.version}

@@ -1,6 +1,6 @@
 [package]
 name="cineorbe"
-version="1.6.0"
+version="1.7.0"
 edition="2024"
 [dependencies]
 axum="0.8"
@@ -14,3 +14,4 @@ base64="0.22"
 subtle="2"
 argon2="0.5"
 rand="0.8"
+totp-rs = "5"

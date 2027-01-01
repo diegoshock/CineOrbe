@@ -32,10 +32,15 @@ impl User {
 }
 pub fn init(db: &Connection) {
     db.execute_batch("CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY,hash TEXT NOT NULL,folder TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS factors(id INTEGER PRIMARY KEY,secret TEXT NOT NULL,recovery TEXT NOT NULL,last INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS enrollment(id INTEGER PRIMARY KEY,token TEXT NOT NULL,secret TEXT NOT NULL,recovery TEXT NOT NULL,expires INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS invitation(id INTEGER PRIMARY KEY,hash TEXT NOT NULL,folder TEXT NOT NULL,age INTEGER,expires INTEGER NOT NULL);
+ DELETE FROM enrollment WHERE expires<=unixepoch();
  CREATE TABLE IF NOT EXISTS family(id INTEGER PRIMARY KEY, age INTEGER, pin TEXT);
  CREATE TABLE IF NOT EXISTS preferences(id INTEGER PRIMARY KEY,avatar INTEGER NOT NULL,options TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS guidance(id TEXT PRIMARY KEY,age INTEGER,markers TEXT);
  CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,id INTEGER NOT NULL,expires INTEGER NOT NULL);
+ CREATE TRIGGER IF NOT EXISTS clear_enrollment AFTER DELETE ON sessions BEGIN DELETE FROM enrollment WHERE token=old.token; END;
  DELETE FROM sessions WHERE expires<=unixepoch();").unwrap()
 }
 pub fn token(headers: &HeaderMap) -> String {
@@ -62,10 +67,10 @@ pub async fn protect(mut req: Request, next: axum::middleware::Next) -> Result<R
 pub async fn state(headers: HeaderMap) -> Result<Json<Value>, Error> {
     let db = db()?;
     let current = user(&headers)?.map(|u| u.id);
-    let mut q=db.prepare("SELECT p.id,p.name,a.folder,f.age,f.pin IS NOT NULL,coalesce(pref.avatar,0) FROM profiles p LEFT JOIN accounts a USING(id) LEFT JOIN family f USING(id) LEFT JOIN preferences pref USING(id) ORDER BY p.id").map_err(|_|FAIL)?;
+    let mut q=db.prepare("SELECT p.id,p.name,a.folder,f.age,f.pin IS NOT NULL,coalesce(pref.avatar,0),p.id IN(SELECT id FROM factors) FROM profiles p LEFT JOIN accounts a USING(id) LEFT JOIN family f USING(id) LEFT JOIN preferences pref USING(id) ORDER BY p.id").map_err(|_|FAIL)?;
     let profiles=q.query_map([],|r|{
  let folder=r.get::<_,Option<String>>(2)?;
- Ok(json!({"id":r.get::<_,i64>(0)?,"name":r.get::<_,String>(1)?,"avatar":r.get::<_,i64>(5)?,"pin":r.get::<_,bool>(4)?,"limit":if current==Some(1){r.get::<_,Option<i64>>(3)?}else{None},"enabled":folder.is_some(),"folder":if current==Some(1){folder}else{None}}))
+ Ok(json!({"mfa":r.get::<_,bool>(6)?,"id":r.get::<_,i64>(0)?,"name":r.get::<_,String>(1)?,"avatar":r.get::<_,i64>(5)?,"pin":r.get::<_,bool>(4)?,"limit":if current==Some(1){r.get::<_,Option<i64>>(3)?}else{None},"enabled":folder.is_some(),"folder":if current==Some(1){folder}else{None}}))
  }).map_err(|_|FAIL)?.collect::<Result<Vec<_>,_>>().map_err(|_|FAIL)?;
     Ok(Json(
         json!({"current":current,"keyRequired":env::var("CINEORBE_ENGINE").as_deref()==Ok("1"),"setup":profiles[0]["enabled"]==false,"profiles":profiles}),
@@ -102,6 +107,7 @@ fn issue(
     id: i64,
     expected: &str,
     pin: Option<&str>,
+    otp: &str,
 ) -> Result<Response, Error> {
     let mut b = [0u8; 32];
     OsRng.fill_bytes(&mut b);
@@ -114,6 +120,7 @@ fn issue(
     )
     .map_err(|_| FAIL)?;
     if db.execute("INSERT INTO sessions SELECT ?,id,unixepoch()+43200 FROM accounts LEFT JOIN family USING(id) WHERE id=? AND hash=? AND pin IS ? AND id NOT IN (SELECT id FROM suspended)",params![digest(&raw),id,expected,pin]).map_err(|_|FAIL)?!=1{return Err(DENIED)}
+    let recovered = check_factor(&db, id, otp)?;
     let agent = headers
         .get(header::USER_AGENT)
         .and_then(|v| v.to_str().ok())
@@ -127,6 +134,12 @@ fn issue(
     )
     .map_err(|_| FAIL)?;
     db.commit().map_err(|_| FAIL)?;
+    if recovered {
+        ops::log(
+            "warn",
+            &format!("Segundo factor desactivado mediante recuperación · perfil {id}"),
+        );
+    }
     ops::log("info", &format!("Inicio de sesión · perfil {id}"));
     let secure = if env::var("CINEORBE_SECURE").as_deref() == Ok("1") {
         "; Secure"
@@ -161,7 +174,19 @@ pub async fn setup(headers: HeaderMap, Json(data): Json<Value>) -> Result<Respon
     if env::var("CINEORBE_ENGINE").as_deref() == Ok("1") {
         let _ = std::fs::remove_file("data/setup-key");
     }
-    issue(&headers, 1, &pass, None)
+    issue(&headers, 1, &pass, None, "")
+}
+fn throttle(id: i64) -> Result<(), Error> {
+    {
+        let mut guard = FAILURES.lock().unwrap();
+        let attempts = guard.entry(id).or_default();
+        attempts.retain(|t| t.elapsed() < Duration::from_secs(60));
+        if attempts.len() >= 6 {
+            return Err(BUSY);
+        }
+        attempts.push(Instant::now());
+    }
+    Ok(())
 }
 pub async fn login(headers: HeaderMap, Json(data): Json<Value>) -> Result<Response, Error> {
     let id = data["id"].as_i64().ok_or(BAD)?;
@@ -175,15 +200,7 @@ pub async fn login(headers: HeaderMap, Json(data): Json<Value>) -> Result<Respon
         )
         .map_err(|_| DENIED)?;
     let permit = HASHERS.try_acquire().map_err(|_| BUSY)?;
-    {
-        let mut guard = FAILURES.lock().unwrap();
-        let attempts = guard.entry(id).or_default();
-        attempts.retain(|t| t.elapsed() < Duration::from_secs(60));
-        if attempts.len() >= 6 {
-            return Err(BUSY);
-        }
-        attempts.push(Instant::now());
-    }
+    throttle(id)?;
     let verified = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         Argon2::default()
@@ -203,9 +220,25 @@ pub async fn login(headers: HeaderMap, Json(data): Json<Value>) -> Result<Respon
         Ok::<_, Error>((expected, pin))
     })
     .await
-    .map_err(|_| FAIL)??;
-    FAILURES.lock().unwrap().remove(&id);
-    issue(&headers, id, &verified.0, verified.1.as_deref())
+    .map_err(|_| FAIL)?;
+    let result = verified.and_then(|(hash, pin)| {
+        issue(
+            &headers,
+            id,
+            &hash,
+            pin.as_deref(),
+            data["otp"].as_str().unwrap_or("").trim(),
+        )
+    });
+    if result.is_ok() {
+        FAILURES.lock().unwrap().remove(&id);
+    } else {
+        ops::log(
+            "warn",
+            &format!("Intento de acceso rechazado · perfil {id}"),
+        );
+    }
+    result
 }
 pub async fn logout(headers: HeaderMap, Json(_): Json<Value>) -> Result<(), Error> {
     db()?
@@ -378,4 +411,224 @@ pub async fn save_settings(
         )
         .map_err(|_| FAIL)?;
     Ok(())
+}
+
+fn random_key() -> String {
+    let mut bytes = [0u8; 20];
+    OsRng.fill_bytes(&mut bytes);
+    totp_rs::Secret::Raw(bytes.to_vec())
+        .to_encoded()
+        .to_string()
+}
+fn step(secret: String, code: &str) -> Result<i64, Error> {
+    let bytes = totp_rs::Secret::Encoded(secret)
+        .to_bytes()
+        .map_err(|_| FAIL)?;
+    let otp = totp_rs::TOTP::new(totp_rs::Algorithm::SHA1, 6, 0, 30, bytes).map_err(|_| FAIL)?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| FAIL)?
+        .as_secs()
+        / 30;
+    [now, now.saturating_sub(1), now + 1]
+        .into_iter()
+        .find(|n| otp.check(code, n * 30))
+        .map(|n| n as i64)
+        .ok_or(DENIED)
+}
+fn check_factor(c: &Connection, id: i64, code: &str) -> Result<bool, Error> {
+    let factor: Option<(String, String)> = c
+        .query_row(
+            "SELECT secret,recovery FROM factors WHERE id=?",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(|_| FAIL)?;
+    let Some((secret, recovery)) = factor else {
+        return Ok(false);
+    };
+    if digest(code) == recovery {
+        c.execute("DELETE FROM factors WHERE id=?", [id])
+            .map_err(|_| FAIL)?;
+        c.execute("DELETE FROM sessions WHERE id=?", [id])
+            .map_err(|_| FAIL)?;
+        return Ok(true);
+    }
+    let tick = step(secret, code)?;
+    if c.execute(
+        "UPDATE factors SET last=?1 WHERE id=?2 AND last<?1",
+        params![tick, id],
+    )
+    .map_err(|_| FAIL)?
+        != 1
+    {
+        return Err(DENIED);
+    }
+    Ok(false)
+}
+pub async fn security(
+    Extension(u): Extension<User>,
+    headers: HeaderMap,
+    Json(data): Json<Value>,
+) -> Result<Json<Value>, Error> {
+    let id = u.id;
+    let current = token(&headers);
+    let action = field(&data, "action")?;
+    if action == "begin" {
+        throttle(id)?;
+        let password = field(&data, "password")?.to_owned();
+        let hash: String = db()?
+            .query_row("SELECT hash FROM accounts WHERE id=?", [id], |r| r.get(0))
+            .map_err(|_| FAIL)?;
+        let permit = HASHERS.try_acquire().map_err(|_| BUSY)?;
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            Argon2::default()
+                .verify_password(
+                    password.as_bytes(),
+                    &PasswordHash::new(&hash).map_err(|_| FAIL)?,
+                )
+                .map_err(|_| BAD)
+        })
+        .await
+        .map_err(|_| FAIL)??;
+    }
+    let mut conn = db()?;
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|_| FAIL)?;
+    if !tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sessions WHERE token=? AND id=? AND expires>unixepoch())",
+            params![current, id],
+            |r| r.get::<_, bool>(0),
+        )
+        .map_err(|_| FAIL)?
+    {
+        return Err(DENIED);
+    }
+    let mut result = json!({});
+    match action {
+        "begin" => {
+            let secret = random_key();
+            let recovery = random_key();
+            if tx.execute("INSERT OR REPLACE INTO enrollment SELECT ?1,?2,?3,?4,unixepoch()+600 WHERE NOT EXISTS(SELECT 1 FROM factors WHERE id=?1)",params![id,current,secret,digest(&recovery)]).map_err(|_|FAIL)?!=1{return Err(BAD)}
+            result = json!({"secret":secret,"recovery":recovery});
+        }
+        "confirm" => {
+            throttle(id)?;
+            let secret: String = tx
+                .query_row(
+                    "SELECT secret FROM enrollment WHERE id=? AND token=? AND expires>unixepoch()",
+                    params![id, current],
+                    |r| r.get(0),
+                )
+                .map_err(|_| BAD)?;
+            let tick = step(secret, field(&data, "otp")?).map_err(|_| BAD)?;
+            tx.execute(
+                "INSERT INTO factors SELECT id,secret,recovery,? FROM enrollment WHERE id=?",
+                params![tick, id],
+            )
+            .map_err(|_| BAD)?;
+            tx.execute("DELETE FROM enrollment WHERE id=?", [id])
+                .map_err(|_| FAIL)?;
+            tx.execute(
+                "DELETE FROM sessions WHERE id=? AND token<>?",
+                params![id, current],
+            )
+            .map_err(|_| FAIL)?;
+        }
+        "revoke"=>{
+            if tx.execute("DELETE FROM sessions WHERE id=? AND token<>? AND token=(SELECT token FROM devices WHERE device=?)",params![id,current,field(&data,"device")?]).map_err(|_|FAIL)?!=1{return Err(BAD)}
+        }
+        "others" => {
+            tx.execute(
+                "DELETE FROM sessions WHERE id=? AND token<>?",
+                params![id, current],
+            )
+            .map_err(|_| FAIL)?;
+        }
+        "invite" => {
+            u.admin()?;
+            let folder = field(&data, "folder")?;
+            if !folders().iter().any(|s| s == folder) {
+                return Err(BAD);
+            }
+            let limit = age(&data["limit"])?;
+            let code = random_key();
+            tx.execute(
+                "INSERT OR REPLACE INTO invitation VALUES(1,?,?,?,unixepoch()+3600)",
+                params![digest(&code), folder, limit],
+            )
+            .map_err(|_| FAIL)?;
+            result = json!({"code":code});
+        }
+        "cancel" => {
+            u.admin()?;
+            tx.execute("DELETE FROM invitation", []).map_err(|_| FAIL)?;
+        }
+        _ => return Err(BAD),
+    }
+    tx.commit().map_err(|_| FAIL)?;
+    let event = match action {
+        "confirm" => "Segundo factor activado",
+        "others" => "Otras sesiones cerradas",
+        "revoke" => "Dispositivo desconectado",
+        "invite" => "Invitación creada",
+        "cancel" => "Invitación revocada",
+        _ => "Configuración de segundo factor iniciada",
+    };
+    ops::log("info", &format!("{event} · perfil {id}"));
+    Ok(Json(result))
+}
+pub async fn redeem(Json(data): Json<Value>) -> Result<Json<i64>, Error> {
+    let code = digest(field(&data, "code")?.trim());
+    let name = name(&data)?;
+    if !db()?
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM invitation WHERE hash=? AND expires>unixepoch())",
+            [&code],
+            |r| r.get::<_, bool>(0),
+        )
+        .map_err(|_| FAIL)?
+    {
+        return Err(BAD);
+    }
+    let pass = hash(field(&data, "password")?).await?;
+    let mut c = db()?;
+    let tx = c.transaction().map_err(|_| FAIL)?;
+    let (folder, limit): (String, Option<i64>) = tx
+        .query_row(
+            "DELETE FROM invitation WHERE hash=? AND expires>unixepoch() RETURNING folder,age",
+            [code],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(|_| BAD)?;
+    if !folders().contains(&folder) {
+        return Err(BAD);
+    }
+    tx.execute("INSERT INTO profiles(name) VALUES(?)", [name])
+        .map_err(|_| StatusCode::CONFLICT)?;
+    let id = tx.last_insert_rowid();
+    tx.execute(
+        "INSERT INTO accounts VALUES(?,?,?)",
+        params![id, pass, folder],
+    )
+    .map_err(|_| FAIL)?;
+    tx.execute("INSERT INTO family VALUES(?,?,NULL)", params![id, limit])
+        .map_err(|_| FAIL)?;
+    tx.commit().map_err(|_| FAIL)?;
+    ops::log("info", &format!("Invitación aceptada · perfil {id}"));
+    Ok(Json(id))
+}
+
+pub async fn devices(
+    Extension(u): Extension<User>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, Error> {
+    let c = db()?;
+    let mut q=c.prepare("SELECT device,agent,started,token=? FROM devices JOIN sessions USING(token) WHERE id=? AND expires>unixepoch() ORDER BY started DESC").map_err(|_|FAIL)?;
+    let entries=q.query_map(params![token(&headers),u.id],|r|Ok(json!({"device":r.get::<_,String>(0)?,"agent":r.get::<_,String>(1)?,"started":r.get::<_,i64>(2)?,"current":r.get::<_,bool>(3)?}))).map_err(|_|FAIL)?.collect::<Result<Vec<_>,_>>().map_err(|_|FAIL)?;
+    Ok(Json(json!(entries)))
 }

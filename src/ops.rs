@@ -29,7 +29,7 @@ pub fn log(level: &str, message: &str) {
         );
     }
 }
-pub fn init() {
+fn init_tables() {
     db().unwrap().execute_batch("
       CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY,created INTEGER,level TEXT,message TEXT);
       CREATE TRIGGER IF NOT EXISTS trim_events AFTER INSERT ON events BEGIN
@@ -45,6 +45,9 @@ pub fn init() {
       END;
       INSERT OR IGNORE INTO devices SELECT token,hex(randomblob(16)),'Sesión anterior',expires-43200 FROM sessions;
     ").unwrap();
+}
+pub fn init() {
+    init_tables();
     if fs::create_dir_all(ROOT).is_err() {
         log("error", "No se puede crear /config/backups");
     }
@@ -123,7 +126,7 @@ fn snapshot(kind: &str) -> Result<String, Error> {
             .map_err(|_| FAIL)?
             .run_to_completion(128, Duration::from_millis(5), None)
             .map_err(|_| FAIL)?;
-        dst.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; DELETE FROM sessions; DELETE FROM devices;").map_err(|_|FAIL)?;
+        dst.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; DELETE FROM sessions; DELETE FROM devices; DELETE FROM enrollment; DELETE FROM invitation;").map_err(|_|FAIL)?;
         drop(dst);
         fs::rename(&tmp, &path).map_err(|_| FAIL)?;
         checked(&name)?;
@@ -150,7 +153,8 @@ fn restore() -> Result<(), Error> {
         .run_to_completion(128, Duration::from_millis(1), None)
         .map_err(|_| FAIL)?;
     // Backups from older versions may predate the current catalog schema.
-    catalog::init();
+    init_schema();
+    init_tables();
     log(
         "info",
         &format!("Restaurada {name}. Estado anterior en {safety}"),
