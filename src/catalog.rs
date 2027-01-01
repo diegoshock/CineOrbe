@@ -18,9 +18,31 @@ pub fn init() {
  CREATE TABLE IF NOT EXISTS custom_art(id TEXT,slot TEXT,mime TEXT,bytes BLOB,revision TEXT,PRIMARY KEY(id,slot));
  CREATE TABLE IF NOT EXISTS matches(id TEXT PRIMARY KEY,external TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS collections(profile INTEGER,id TEXT,name TEXT,PRIMARY KEY(profile,id,name));
+ CREATE TABLE IF NOT EXISTS revision(singleton INTEGER PRIMARY KEY,version INTEGER NOT NULL);
+ INSERT OR IGNORE INTO revision VALUES(1,0);
+ CREATE INDEX IF NOT EXISTS trend_age ON playback(updated);
+ CREATE INDEX IF NOT EXISTS catalog_root ON catalog(root);
  CREATE INDEX IF NOT EXISTS trends ON playback(id,updated);
  CREATE TABLE IF NOT EXISTS scan_info(singleton INTEGER PRIMARY KEY,last_scan INTEGER,errors INTEGER);
  ").unwrap();
+    let c = db().unwrap();
+    for table in [
+        "catalog",
+        "libraries",
+        "favorites",
+        "collections",
+        "matches",
+        "guidance",
+        "custom_art",
+        "edits",
+        "playback",
+        "accounts",
+        "family",
+    ] {
+        for op in ["INSERT", "UPDATE", "DELETE"] {
+            c.execute_batch(&format!("CREATE TRIGGER IF NOT EXISTS revision_{table}_{op} AFTER {op} ON {table} BEGIN UPDATE revision SET version=version+1 WHERE singleton=1; END;")).unwrap();
+        }
+    }
 }
 fn default_kind(root: &str) -> &'static str {
     match root.to_lowercase().as_str() {
@@ -31,9 +53,18 @@ fn default_kind(root: &str) -> &'static str {
     }
 }
 type ScanJob = (String, PathBuf, String, String, String, String);
-fn inventory() -> rusqlite::Result<Vec<ScanJob>> {
+pub static PROGRESS: LazyLock<std::sync::Mutex<Value>> =
+    LazyLock::new(|| std::sync::Mutex::new(Value::Null));
+struct Inventory {
+    pending: Vec<ScanJob>,
+    total: usize,
+    offline: Vec<String>,
+}
+fn inventory() -> Result<Inventory, Box<dyn std::error::Error + Send + Sync>> {
     let mut db = Connection::open("data/library.db")?;
-    let files = files();
+    let files = files()?;
+    let total = files.len();
+    let mut shared = HashMap::new();
     let mut pending = vec![];
     let refresh = REFRESH.swap(false, Ordering::Relaxed);
     let known = db
@@ -59,33 +90,41 @@ fn inventory() -> rusqlite::Result<Vec<ScanJob>> {
         if kind != "disabled" {
             let dir = p.parent().unwrap();
             let stem = p.file_stem().unwrap().to_string_lossy();
-            let mut sidecars = vec![
+            let sidecars = [
                 p.with_extension("nfo"),
                 p.with_extension("jpg"),
                 dir.join(format!("{stem}-poster.jpg")),
                 dir.join(format!("{stem}-fanart.jpg")),
             ];
+            let mut dates = sidecars
+                .iter()
+                .map(|p| p.symlink_metadata().and_then(|m| m.modified()).ok())
+                .collect::<Vec<_>>();
             for folder in dir
                 .ancestors()
                 .take(2)
                 .filter(|d| d != &std::path::Path::new("media"))
             {
-                for name in [
-                    "movie.nfo",
-                    "tvshow.nfo",
-                    "poster.jpg",
-                    "fanart.jpg",
-                    "backdrop.jpg",
-                    "logo.png",
-                    "season.jpg",
-                ] {
-                    sidecars.push(folder.join(name));
-                }
+                let common = shared.entry(folder.to_owned()).or_insert_with(|| {
+                    [
+                        "movie.nfo",
+                        "tvshow.nfo",
+                        "poster.jpg",
+                        "fanart.jpg",
+                        "backdrop.jpg",
+                        "logo.png",
+                        "season.jpg",
+                    ]
+                    .map(|name| {
+                        folder
+                            .join(name)
+                            .symlink_metadata()
+                            .and_then(|m| m.modified())
+                            .ok()
+                    })
+                });
+                dates.extend_from_slice(common);
             }
-            let dates = sidecars
-                .iter()
-                .map(|p| p.symlink_metadata().and_then(|m| m.modified()).ok())
-                .collect::<Vec<_>>();
             let stamp = format!("3-{kind}-{locale}-{external}-{online}-{dates:?}");
             if refresh || known.get(&id) != Some(&stamp) {
                 pending.push((id.clone(), p.clone(), stamp, kind, locale, external));
@@ -117,20 +156,53 @@ fn inventory() -> rusqlite::Result<Vec<ScanJob>> {
             seen.execute([id])?;
         }
     }
+    // A disconnected Docker mount may look like an empty directory.
+    tx.execute_batch(
+        "CREATE TEMP TABLE offline AS
+        SELECT DISTINCT root FROM catalog
+        WHERE root NOT IN (SELECT c.root FROM catalog c JOIN seen USING(id))
+          AND root!='' AND root IN (SELECT root FROM libraries WHERE kind!='disabled');",
+    )?;
+    let offline = tx
+        .prepare("SELECT root FROM offline ORDER BY root")?
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let missing = offline.len();
     tx.execute(
-        "DELETE FROM catalog WHERE id NOT IN (SELECT id FROM seen)",
+        "DELETE FROM catalog WHERE id NOT IN (SELECT id FROM seen) AND root NOT IN (SELECT root FROM offline)",
         [],
     )?;
     tx.commit()?;
-    Ok(pending)
+    if missing > 0 {
+        ops::log(
+            "error",
+            &format!(
+                "{missing} bibliotecas sin archivos visibles. Se conserva el catálogo anterior. Comprueba los montajes."
+            ),
+        );
+    }
+    Ok(Inventory {
+        pending,
+        total,
+        offline,
+    })
 }
 pub async fn run() {
     loop {
         SCANNING.store(true, Ordering::Relaxed);
+        let start = std::time::Instant::now();
+        *PROGRESS.lock().unwrap() = json!({"phase":"Inventario"});
         let mut errors = 0;
         match tokio::task::spawn_blocking(inventory).await {
-            Ok(Ok(pending)) => {
-                for (id, p, stamp, kind, locale, external) in pending {
+            Ok(Ok(Inventory {
+                pending,
+                total,
+                offline,
+            })) => {
+                errors += offline.len();
+                *PROGRESS.lock().unwrap() = json!({"phase":"Metadatos","offline":offline,"files":total,"queued":pending.len(),"done":0});
+                for (n, (id, p, stamp, kind, locale, external)) in pending.into_iter().enumerate() {
+                    PROGRESS.lock().unwrap()["done"] = json!(n);
                     // A queued job may have become private or disabled during a long scan.
                     let active=db().and_then(|c|c.query_row("SELECT EXISTS(SELECT 1 FROM catalog JOIN libraries USING(root) WHERE id=? AND kind=?)",params![id,kind],|r|r.get::<_,bool>(0)).map_err(|_|FAIL));
                     if !matches!(active, Ok(true)) {
@@ -174,9 +246,17 @@ pub async fn run() {
                     }
                 }
             }
-            _ => {
+            failure => {
                 errors += 1;
-                eprintln!("No se pudo actualizar el catálogo");
+                let reason = match failure {
+                    Ok(Err(e)) => e.to_string(),
+                    Err(e) => e.to_string(),
+                    _ => unreachable!(),
+                };
+                ops::log(
+                    "error",
+                    &format!("Inventario interrumpido. Se conserva el catálogo. {reason}"),
+                );
             }
         }
         if let Ok(c) = db() {
@@ -190,6 +270,17 @@ pub async fn run() {
             &format!("Análisis finalizado · {errors} errores"),
         );
         let seconds = ops::schedule().0;
+        {
+            let mut summary = PROGRESS.lock().unwrap();
+            summary["phase"] = json!(if errors == 0 {
+                "Completado"
+            } else {
+                "Con errores"
+            });
+            summary["done"] = summary["queued"].clone();
+            summary["seconds"] = json!(start.elapsed().as_secs());
+            summary["errors"] = json!(errors);
+        }
         SCANNING.store(false, Ordering::Relaxed);
         tokio::select! {_=SCAN.notified()=>{},_=tokio::time::sleep(std::time::Duration::from_secs(seconds))=>{}}
     }
@@ -380,8 +471,18 @@ pub fn stats() -> Result<Json<Value>, Error> {
         json!({"encoder":engine::ENCODER.as_str(),"recent":recent,"folders":accounts::folders(),"libraries":libraries,"last":last,"errors":errors,"scanning":SCANNING.load(Ordering::Relaxed),"total":total,"ready":ready,"busy":JOB.available_permits()==0,"uploads":env::var("CINEORBE_READ_ONLY").as_deref()!=Ok("1")}),
     ))
 }
-pub fn read(u: User) -> Result<Json<Vec<Value>>, Error> {
-    let c = db()?;
+static BOOT: LazyLock<u64> = LazyLock::new(rand::random);
+pub fn read(u: User, headers: axum::http::HeaderMap) -> Result<Response, Error> {
+    let mut conn = db()?;
+    let c = conn.transaction().map_err(|_| FAIL)?;
+    let (version,cutoff):(i64,i64)=c.query_row("SELECT version,coalesce((SELECT min(updated) FROM playback WHERE updated>=unixepoch()-604800),0) FROM revision WHERE singleton=1",[],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|_|FAIL)?;
+    let tag = format!("W/\"{:x}-{}-{version}-{cutoff}\"", *BOOT, u.id);
+    if headers
+        .get("if-none-match")
+        .is_some_and(|v| v == tag.as_str())
+    {
+        return Ok((StatusCode::NOT_MODIFIED, [("etag", tag)]).into_response());
+    }
     let mut q=c.prepare("SELECT c.id,c.path,c.added,c.metadata,c.poster,c.subs,c.root,l.label,l.kind,coalesce(p.time,0.0),coalesce(p.updated,0),f.id IS NOT NULL,
  (SELECT json_group_array(name) FROM collections WHERE profile=?1 AND id=c.id),
  (SELECT count(*) FROM playback WHERE id=c.id AND updated>=unixepoch()-604800),
@@ -403,5 +504,8 @@ pub fn read(u: User) -> Result<Json<Vec<Value>>, Error> {
  let title=meta["title"].as_str().map(String::from).unwrap_or_else(||p.file_stem().unwrap().to_string_lossy().replace(['.','_']," "));
  Ok(json!({"id":r.get::<_,String>(0)?,"added":r.get::<_,i64>(2)?,"meta":meta,"edits":edits,"art":art,"poster":art["poster"].is_string() || r.get::<_,bool>(4)?,"subs":r.get::<_,bool>(5)?,"root":r.get::<_,String>(6)?,"library":r.get::<_,String>(7)?,"kind":r.get::<_,String>(8)?,"time":r.get::<_,f64>(9)?,"updated":r.get::<_,i64>(10)?,"favorite":r.get::<_,bool>(11)?,"lists":serde_json::from_str::<Value>(&r.get::<_,String>(12)?).unwrap_or_default(),"trend":r.get::<_,i64>(13)?,"external":r.get::<_,Option<String>>(14)?,"age":r.get::<_,Option<i64>>(15)?,"markers":r.get::<_,Option<String>>(16)?.and_then(|s|serde_json::from_str::<Value>(&s).ok()),"filename":p.file_name().unwrap().to_string_lossy(),"title":title,"folder":p.parent().unwrap().strip_prefix("media").unwrap().to_string_lossy()}))
  }).map_err(|_|FAIL)?;
-    Ok(Json(rows.collect::<Result<Vec<_>, _>>().map_err(|_| FAIL)?))
+    let entries = rows.collect::<Result<Vec<_>, _>>().map_err(|_| FAIL)?;
+    drop(q);
+    drop(c);
+    Ok(([("etag", tag)], Json(entries)).into_response())
 }

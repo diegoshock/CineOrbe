@@ -103,6 +103,13 @@ def test(pw):
         ).ok
         assert child.get(url + "/api/library").status == 401
         assert login(child, 2).ok
+        other = pw.request.new_context()
+        assert login(other).ok
+        assert read()["people"][0]["sessions"] == 2
+        assert command("logoutOthers", id=1).ok
+        assert other.get(ops).status == 401 and owner.get(ops).ok
+        assert child.get(url + "/api/library").ok
+        assert child.post(ops, data={"action": "logoutOthers", "id": 1}).status == 403
         assert command("block", id=1, block=True).status == 400
         assert command("block", id=2, block=True).ok
         assert child.get(url + "/api/library").status == 401
@@ -113,6 +120,12 @@ def test(pw):
         page.goto(url)
         page.get_by_label("Administración", exact=True).click()
         expect(page.locator(".meter")).to_have_count(4)
+        page.locator(".diagnostics summary").click()
+        expect(page.locator(".diagnostics")).to_contain_text("Cineorbe 1.0.0")
+        if dest := os.getenv("CAPTURE_DIR"):
+            page.wait_for_timeout(500)
+            page.screenshot(path=Path(dest) / "diagnostico-10.png")
+        page.locator(".diagnostics summary").click()
         page.get_by_text("Tareas programadas", exact=True).click()
         page.locator("input[name=scan]").fill("1200")
         page.locator("select[name=hours]").select_option("6")

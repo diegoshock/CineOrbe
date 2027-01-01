@@ -439,7 +439,7 @@ function App() {
   return (
     <Access>
       {(profile, controls, open) => (
-        <Library profile={profile} controls={controls} open={open} />
+        <Library key={profile} profile={profile} controls={controls} open={open} />
       )}
     </Access>
   );
@@ -635,7 +635,7 @@ function episodes(i: Item, items: Item[]) {
           (a, b) =>
             (a.meta?.season || 0) - (b.meta?.season || 0) ||
             (a.meta?.episode || 0) - (b.meta?.episode || 0) ||
-            a.title.localeCompare(b.title, "es", { numeric: true }),
+            titleOrder.compare(a.title, b.title),
         )
     : [];
 }
@@ -662,6 +662,7 @@ function collapse(list: Item[]) {
     return true;
   });
 }
+const titleOrder = new Intl.Collator("es", { numeric: true });
 function Shelf({
   label,
   entries,
@@ -676,6 +677,8 @@ function Shelf({
   select: (i: Item) => void;
 }) {
   const row = useRef<HTMLDivElement>(null);
+  const chunk = rail ? 48 : 96;
+  const [limit, extend] = useState(chunk);
   if (!entries.length) return null;
   function scroll(direction: number) {
     row.current?.scrollBy({
@@ -726,7 +729,7 @@ function Shelf({
           }
         }}
       >
-        {entries.map((i) => (
+        {entries.slice(0, limit).map((i) => (
           <button key={i.id} onClick={() => select(i)}>
             <div className="cover">
               {i.poster && (
@@ -770,6 +773,22 @@ function Shelf({
             </footer>
           </button>
         ))}
+        {limit < entries.length && (
+          <button
+            className="moreTitles"
+            onClick={() => {
+              extend(limit + chunk);
+              requestAnimationFrame(() => {
+                const card = row.current?.children[limit] as
+                  HTMLElement | undefined;
+                card?.focus({ preventScroll: true });
+                card?.scrollIntoView({ block: "nearest", inline: "start" });
+              });
+            }}
+          >
+            Ver más · {entries.length - limit} restantes
+          </button>
+        )}
       </div>
     </section>
   );
@@ -1113,24 +1132,44 @@ function Library({
     [query, Q] = useState(""),
     [current, C] = useState<Item>(),
     [error, E] = useState("");
+  const tag = useRef(""),
+    request = useRef(0);
   async function refresh() {
+    const seq = ++request.current;
     try {
-      const r = await fetch("/api/library?profile=" + profile);
+      const r = await fetch("/api/library?profile=" + profile, {
+        headers: tag.current ? { "If-None-Match": tag.current } : {},
+      });
+      if (seq !== request.current) return;
+      if (r.status === 304) {
+        E("");
+        return;
+      }
       if (r.status === 401) {
         location.reload();
         return;
       }
       if (!r.ok) throw Error();
-      set(await r.json());
+      const incoming = await r.json();
+      if (seq !== request.current) return;
+      tag.current = r.headers.get("etag") || "";
+      set(incoming);
       E("");
     } catch {
-      E("No se pudo leer la biblioteca");
+      if (seq === request.current) E("No se pudo leer la biblioteca");
     }
   }
   useEffect(() => {
     refresh();
-    const t = setInterval(refresh, 30000);
-    return () => clearInterval(t);
+    function sync() {
+      if (!document.hidden) refresh();
+    }
+    const t = setInterval(sync, 30000);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", sync);
+    };
   }, []);
   const [searching, search] = useState(false);
   const [field, scope] = useState<Field>("all"),
@@ -1193,7 +1232,7 @@ function Library({
           ? b.added - a.added
           : tab === 3 || tab === 4
             ? b.updated - a.updated
-            : a.title.localeCompare(b.title, "es", { numeric: true }),
+            : titleOrder.compare(a.title, b.title),
     );
   const playing = filtered
     .filter((i) => i.time > 0)
@@ -1558,6 +1597,16 @@ function Library({
                 </>
               ) : (
                 <Shelf
+                  key={JSON.stringify([
+                    tab,
+                    query,
+                    field,
+                    year,
+                    root,
+                    genre,
+                    collection,
+                    order,
+                  ])}
                   label={searching ? "Resultados" : collection || tabs[tab]}
                   group={tab === 2 || (searching && !query)}
                   entries={

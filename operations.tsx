@@ -24,6 +24,18 @@ type Job = {
   cancel: boolean;
 };
 type Dashboard = {
+  version: string;
+  secure: boolean;
+  readonly: boolean;
+  inventory?: {
+    phase: string;
+    files?: number;
+    done?: number;
+    queued?: number;
+    seconds?: number;
+    errors?: number;
+    offline?: string[];
+  };
   metrics?: {
     cpu: number | null;
     ram: number;
@@ -37,7 +49,7 @@ type Dashboard = {
   next: number;
   backups: { created: number; size: number; name: string }[];
   pending?: string;
-  people: { id: number; name: string; blocked: number }[];
+  people: { id: number; name: string; blocked: number; sessions: number }[];
   devices: {
     device: string;
     name: string;
@@ -157,9 +169,59 @@ export function Operations() {
         {fault ? "No se pudo leer el estado del servidor." : "Leyendo estado…"}
       </p>
     );
-  const { metrics: m, job } = data;
+  const { metrics: m, job, inventory } = data;
   return (
     <section className="ops">
+      <details className="diagnostics" open={!!inventory?.errors}>
+        <summary>
+          <Activity /> Diagnóstico · Cineorbe {data.version}
+          <ChevronDown />
+        </summary>
+        <p>
+          Bibliotecas ·{" "}
+          {data.readonly ? "Importación desactivada" : "Importación habilitada"}
+        </p>
+        <p>
+          Cookie de sesión ·{" "}
+          {data.secure ? "Solo HTTPS" : "Compatible con HTTP local"}
+        </p>
+        {inventory && (
+          <>
+            <b>
+              {inventory.phase}
+              {inventory.seconds != null && " · " + inventory.seconds + " s"}
+            </b>
+            {inventory.files != null && (
+              <p>
+                Archivos encontrados · {inventory.files}
+                <br />
+                Fichas procesadas · {inventory.done} de {inventory.queued}
+              </p>
+            )}
+            {!!inventory.queued && (
+              <progress
+                aria-label="Fichas procesadas"
+                value={inventory.done}
+                max={inventory.queued}
+              />
+            )}
+            {!!inventory.errors && (
+              <p role="alert">
+                {inventory.errors === 1
+                  ? "1 incidencia"
+                  : inventory.errors + " incidencias"}
+                . Revisa el registro y los montajes de Unraid.
+              </p>
+            )}
+            {inventory.offline?.map((root) => (
+              <p key={root}>
+                /media/{root} sin archivos visibles. Se conserva el catálogo
+                anterior.
+              </p>
+            ))}
+          </>
+        )}
+      </details>
       {fault && <p role="alert">Estado sin actualizar. Reintentando…</p>}
       {m && (
         <>
@@ -346,6 +408,23 @@ export function Operations() {
                   ? " · Suspendido"
                   : ""}
             </b>
+            <span>
+              {p.sessions} {p.sessions === 1 ? "sesión" : "sesiones"}
+            </span>
+            {p.sessions > (p.id === 1 ? 1 : 0) && (
+              <button
+                disabled={busy}
+                onClick={() =>
+                  run(
+                    "logoutOthers",
+                    { id: p.id },
+                    "¿Cerrar las sesiones de " + p.name + " excepto la actual?",
+                  )
+                }
+              >
+                {p.id === 1 ? "Cerrar otras sesiones" : "Cerrar sesiones"}
+              </button>
+            )}
             {p.id !== 1 && (
               <button
                 disabled={busy}

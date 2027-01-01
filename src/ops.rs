@@ -147,6 +147,8 @@ fn restore() -> Result<(), Error> {
         .map_err(|_| FAIL)?
         .run_to_completion(128, Duration::from_millis(1), None)
         .map_err(|_| FAIL)?;
+    // Backups from older versions may predate the current catalog schema.
+    catalog::init();
     log(
         "info",
         &format!("Restaurada {name}. Estado anterior en {safety}"),
@@ -305,7 +307,7 @@ fn overview(current: String) -> Result<Json<Value>, Error> {
     )?;
     let people = rows(
         &c,
-        "SELECT json_object('id',id,'name',name,'blocked',id IN(SELECT id FROM suspended)) FROM profiles JOIN accounts USING(id) ORDER BY id",
+        "SELECT json_object('id',id,'name',name,'blocked',id IN(SELECT id FROM suspended),'sessions',(SELECT count(*) FROM sessions s WHERE s.id=profiles.id AND expires>unixepoch())) FROM profiles JOIN accounts USING(id) ORDER BY id",
     )?;
     let devices = rows(
         &c,
@@ -318,10 +320,11 @@ fn overview(current: String) -> Result<Json<Value>, Error> {
         .optional()
         .map_err(|_| FAIL)?;
     let (scan, hours, next) = schedule();
+    let inventory = catalog::PROGRESS.lock().unwrap().clone();
     let metrics = METRICS.lock().unwrap().clone();
     let job = JOB_STATE.lock().unwrap().clone();
     Ok(Json(
-        json!({"metrics":metrics,"job":job,"events":events,"people":people,"devices":devices,"own":own,"backups":backups(),"pending":pending(),"scan":scan,"hours":hours,"next":next}),
+        json!({"inventory":inventory,"version":env!("CARGO_PKG_VERSION"),"secure":env::var("CINEORBE_SECURE").as_deref()==Ok("1"),"readonly":env::var("CINEORBE_READ_ONLY").as_deref()==Ok("1"),"metrics":metrics,"job":job,"events":events,"people":people,"devices":devices,"own":own,"backups":backups(),"pending":pending(),"scan":scan,"hours":hours,"next":next}),
     ))
 }
 pub async fn dashboard(
@@ -369,6 +372,16 @@ fn action(data: Value, current: String) -> Result<(), Error> {
             .map_err(|_| FAIL)?;
             SCAN.notify_one();
             log("info", "Programación actualizada");
+        }
+        "logoutOthers" => {
+            let id = data["id"].as_i64().ok_or(BAD)?;
+            let count = c
+                .execute(
+                    "DELETE FROM sessions WHERE id=? AND token<>?",
+                    params![id, current],
+                )
+                .map_err(|_| FAIL)?;
+            log("info", &format!("Perfil {id} · {count} sesiones cerradas"));
         }
         "revoke" => {
             if c.execute("DELETE FROM sessions WHERE token=(SELECT token FROM devices WHERE device=?) AND token<>?",params![name,current]).map_err(|_|FAIL)?!=1{return Err(BAD)}

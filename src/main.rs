@@ -54,26 +54,19 @@ fn video_path(p: &std::path::Path) -> bool {
             | "wav"
     )
 }
-fn files() -> Vec<(String, PathBuf)> {
-    walkdir::WalkDir::new("media")
-        .follow_root_links(false)
-        .into_iter()
-        .filter_map(|entry| {
-            entry
-                .map_err(|e| eprintln!("Error de inventario: {e}"))
-                .ok()
-        })
-        .filter(|e| e.file_type().is_file())
-        .filter_map(|e| {
-            let p = e.into_path();
-            if !video_path(&p) {
-                return None;
-            }
-            let m = p.metadata().ok()?;
-            let key = format!("{:?}:{}:{:?}", p, m.len(), m.modified().ok());
-            Some((format!("{:x}", Sha256::digest(key)), p))
-        })
-        .collect()
+fn files() -> std::io::Result<Vec<(String, PathBuf)>> {
+    let mut found = Vec::new();
+    for entry in walkdir::WalkDir::new("media").follow_root_links(false) {
+        let e = entry?;
+        if !e.file_type().is_file() || !video_path(e.path()) {
+            continue;
+        }
+        let p = e.into_path();
+        let m = p.metadata()?;
+        let key = format!("{:?}:{}:{:?}", p, m.len(), m.modified().ok());
+        found.push((format!("{:x}", Sha256::digest(key)), p));
+    }
+    Ok(found)
 }
 fn find(u: &User, id: &str) -> Result<PathBuf, Error> {
     let path: String = db()?
@@ -91,8 +84,11 @@ fn find(u: &User, id: &str) -> Result<PathBuf, Error> {
     }
     Ok(p)
 }
-async fn library(Extension(u): Extension<User>) -> Result<Json<Vec<Value>>, Error> {
-    tokio::task::spawn_blocking(move || catalog::read(u))
+async fn library(
+    Extension(u): Extension<User>,
+    headers: axum::http::HeaderMap,
+) -> Result<Response, Error> {
+    tokio::task::spawn_blocking(move || catalog::read(u, headers))
         .await
         .map_err(|_| FAIL)?
 }
@@ -341,7 +337,19 @@ COMMIT;",
         .fallback_service(ServeDir::new("dist"))
         .layer(axum::middleware::from_fn(
             |req: Request, next: axum::middleware::Next| async move {
+                if req.method() == axum::http::Method::POST
+                    && req
+                        .headers()
+                        .get("sec-fetch-site")
+                        .is_some_and(|v| v == "cross-site" || v == "same-site")
+                {
+                    return StatusCode::FORBIDDEN.into_response();
+                }
                 let mut res = next.run(req).await;
+                res.headers_mut()
+                    .insert("x-content-type-options", "nosniff".parse().unwrap());
+                res.headers_mut()
+                    .insert("referrer-policy", "no-referrer".parse().unwrap());
                 res.headers_mut()
                     .insert("cache-control", "private, no-store".parse().unwrap());
                 res.headers_mut()

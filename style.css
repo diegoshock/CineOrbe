@@ -1243,7 +1243,8 @@ button[type="submit"],
   margin: 0;
   padding: 0 2px 8px;
 }
-.meter progress {
+.meter progress,
+.diagnostics progress {
   position: static;
   display: block;
   width: 100%;
@@ -2029,4 +2030,12 @@ nav button:hover,
   .transport {
     background: #16161bec;
   }
+}
+.grid button.moreTitles {
+  align-self: center;
+  min-height: 85px;
+  text-align: center;
+  padding: 16px;
+  background: var(--frost);
+  box-shadow: var(--rim);
 }
