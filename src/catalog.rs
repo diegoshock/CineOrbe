@@ -65,6 +65,7 @@ fn inventory() -> Result<Inventory, Box<dyn std::error::Error + Send + Sync>> {
     let files = files()?;
     let total = files.len();
     let mut shared = HashMap::new();
+    let mut album_art = HashMap::new();
     let mut pending = vec![];
     let refresh = REFRESH.swap(false, Ordering::Relaxed);
     let known = db
@@ -125,7 +126,27 @@ fn inventory() -> Result<Inventory, Box<dyn std::error::Error + Send + Sync>> {
                 });
                 dates.extend_from_slice(common);
             }
-            let stamp = format!("3-{kind}-{locale}-{external}-{online}-{dates:?}");
+            let schema = if matches!(
+                p.extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or_default()
+                    .to_ascii_lowercase()
+                    .as_str(),
+                "mp3" | "flac" | "m4a" | "ogg" | "opus" | "wav"
+            ) {
+                dates.extend_from_slice(album_art.entry(dir.to_owned()).or_insert_with(|| {
+                    ["cover.jpg", "folder.jpg"].map(|name| {
+                        dir.join(name)
+                            .symlink_metadata()
+                            .and_then(|m| m.modified())
+                            .ok()
+                    })
+                }));
+                4
+            } else {
+                3
+            };
+            let stamp = format!("{schema}-{kind}-{locale}-{external}-{online}-{dates:?}");
             if refresh || known.get(&id) != Some(&stamp) {
                 pending.push((id.clone(), p.clone(), stamp, kind, locale, external));
             }

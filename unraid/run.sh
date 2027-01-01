@@ -20,6 +20,11 @@ for folder in "$APPDATA/config" "$APPDATA/cache"; do
     chmod 750 "$folder"
   fi
 done
+MUSIC=${MUSIC-/mnt/user/MultiMedia/Musica}
+set --
+if [ -d "$MUSIC" ]; then
+  set -- --mount "type=bind,src=$MUSIC,dst=/media/Musica,readonly"
+fi
 docker run -d --pull=never --name Cineorbe --restart unless-stopped \
   --user 99:100 --init --cap-drop ALL --security-opt no-new-privileges \
   -p "${PORT}:8080" -e TMDB_TOKEN -e SCAN_INTERVAL="${SCAN_INTERVAL:-900}" \
@@ -27,4 +32,4 @@ docker run -d --pull=never --name Cineorbe --restart unless-stopped \
   --mount "type=bind,src=$APPDATA/cache,dst=/cache" \
   --mount "type=bind,src=$MOVIES,dst=/media/Peliculas,readonly" \
   --mount "type=bind,src=$TV,dst=/media/Series,readonly" \
-  cineorbe:engine-1.0
+  "$@" cineorbe:engine-1.1

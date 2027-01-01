@@ -160,6 +160,7 @@ for dest, candidates in [
         [
             video.with_name(video.stem + "-poster.jpg"),
             video.with_suffix(".jpg"),
+            *([series_root / "cover.jpg", series_root / "folder.jpg"] if music else []),
             series_root / "poster.jpg",
         ],
     ),
@@ -185,16 +186,30 @@ with video.open("rb") as f:
     sample += f.read(65536)
 meta.update(size=size, sample=hashlib.sha256(sample).hexdigest(), music=music)
 if music:
-    tags = {k.lower(): v for k, v in probe["format"].get("tags", {}).items()}
+    audio = next((s for s in probe["streams"] if s["codec_type"] == "audio"), {})
+    tags = {
+        k.lower(): v
+        for k, v in {**audio.get("tags", {}), **probe["format"].get("tags", {})}.items()
+    }
+
+    def ordinal(name):
+        match = re.match(r"^([0-9]{1,5})(?:/|$)", tags.get(name, ""))
+        return int(match[1]) if match else 0
+
     meta.update(
         title=tags.get("title", title),
-        artist=tags.get("artist"),
+        artist=tags.get("artist") or tags.get("album_artist"),
+        albumArtist=tags.get("album_artist") or tags.get("artist"),
+        track=ordinal("track"),
+        disc=ordinal("disc") or 1,
+        codec=audio.get("codec_name"),
+        height=None,
+        width=None,
         album=tags.get("album"),
         genres=[tags["genre"]] if tags.get("genre") else [],
         year=tags.get("date", "")[:4],
     )
-    if not stream:
-        meta["codec"] = probe["streams"][0].get("codec_name")
+
 
 record = show if is_series else nfo
 logo = base.with_suffix(".logo.png")

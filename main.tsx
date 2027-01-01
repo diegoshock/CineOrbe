@@ -1,3 +1,4 @@
+import { MusicLibrary, useMusic, CastButton } from "./music";
 import { Editor, Sagas, imageUrl } from "./editor";
 import {
   Credits,
@@ -16,6 +17,7 @@ import {
 } from "./experience";
 import { Access } from "./accounts";
 import {
+  Music,
   House,
   Film,
   Tv,
@@ -60,6 +62,9 @@ export type Item = {
     size: number;
     music: boolean;
     artist?: string;
+    albumArtist?: string;
+    disc?: number;
+    track?: number;
     album?: string;
     saga?: string;
     identity?: string;
@@ -347,6 +352,7 @@ function Player({
       <p>{i.meta?.overview}</p>
       {!i.meta?.music && (
         <div className="play-settings">
+          <CastButton media={video} />
           <strong>
             {mode}
             {resolution ? " · " + resolution + "p" : ""}
@@ -426,7 +432,7 @@ function Player({
     </section>
   );
 }
-const icons = [House, Film, Tv, ListVideo, History, Heart];
+const icons = [House, Film, Tv, ListVideo, History, Heart, Music];
 const tabs = [
   "Inicio",
   "Películas",
@@ -434,12 +440,18 @@ const tabs = [
   "Continuar viendo",
   "Historial",
   "Favoritos",
+  "Música",
 ];
 function App() {
   return (
     <Access>
       {(profile, controls, open) => (
-        <Library key={profile} profile={profile} controls={controls} open={open} />
+        <Library
+          key={profile}
+          profile={profile}
+          controls={controls}
+          open={open}
+        />
       )}
     </Access>
   );
@@ -1201,6 +1213,26 @@ function Library({
     [genre, setGenre] = useState(""),
     [picked, inspect] = useState("");
   const all = items || [];
+  const music = useMusic(profile, items, !!current, async (i) => {
+    try {
+      const r = await fetch("/api/progress/" + i.id, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "0",
+      });
+      if (r.status === 401) location.reload();
+      if (r.ok)
+        set((old) =>
+          old?.map((v) =>
+            v.id === i.id
+              ? { ...v, time: 0, updated: Math.floor(Date.now() / 1000) }
+              : v,
+          ),
+        );
+    } catch {
+      /* A transient disconnect must not interrupt buffered audio. */
+    }
+  });
   const selected = all.find((i) => i.id === picked);
   const roots = Array.from(new Map(all.map((i) => [i.library, i.library])));
   const genres = [...new Set(all.flatMap((i) => i.meta?.genres || []))].sort();
@@ -1218,6 +1250,7 @@ function Library({
           i.time > 0,
           i.updated > 0,
           i.favorite,
+          !!i.meta?.music,
         ][tab] &&
         (!root || root === "/" + i.library) &&
         (!collection || collections(i).includes(collection)) &&
@@ -1244,6 +1277,11 @@ function Library({
   const next = sequence[sequence.findIndex((i) => i.id === current?.id) + 1];
   function play(i: Item) {
     inspect("");
+    if (i.meta?.music) {
+      music.start([i]);
+      return;
+    }
+    music.pause();
     C(i);
     window.scrollTo(0, 0);
   }
@@ -1264,10 +1302,16 @@ function Library({
   const [busy, spin] = useState(false);
   const populated = !!items?.length && !current;
   useEffect(() => {
-    if (populated && window.matchMedia("(max-width: 760px)").matches)
-      document
-        .querySelector("header nav [aria-pressed=true]")
-        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const mobile = window.matchMedia("(max-width: 760px)");
+    function reveal() {
+      if (populated && mobile.matches)
+        document
+          .querySelector("header nav [aria-pressed=true]")
+          ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    reveal();
+    mobile.addEventListener("change", reveal);
+    return () => mobile.removeEventListener("change", reveal);
   }, [populated, tab]);
   const history = all
     .filter((i) => i.updated)
@@ -1305,6 +1349,7 @@ function Library({
                 key={t}
                 aria-pressed={tab === n}
                 onClick={() => {
+                  window.scrollTo(0, 0);
                   T(n);
                   resetFilters();
                   search(false);
@@ -1511,8 +1556,16 @@ function Library({
                   explore={explore}
                 />
               )}
-              {!filtered.length && <p>Sin resultados</p>}
-              {featured ? (
+              {tab !== 6 && !filtered.length && <p>Sin resultados</p>}
+              {tab === 6 ? (
+                <MusicLibrary
+                  key={JSON.stringify([genre, root, collection])}
+                  tracks={filtered}
+                  music={music}
+                  favorite={favorite}
+                  inspect={inspect}
+                />
+              ) : featured ? (
                 <>
                   {visible("continue") && (
                     <Shelf
@@ -1636,6 +1689,7 @@ function Library({
             )}
           </>
         ))}
+      {music.player}
     </main>
   );
 }

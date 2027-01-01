@@ -121,7 +121,7 @@ def test(pw):
         page.get_by_label("Administración", exact=True).click()
         expect(page.locator(".meter")).to_have_count(4)
         page.locator(".diagnostics summary").click()
-        expect(page.locator(".diagnostics")).to_contain_text("Cineorbe 1.0.0")
+        expect(page.locator(".diagnostics")).to_contain_text("Cineorbe 1.1.0")
         if dest := os.getenv("CAPTURE_DIR"):
             page.wait_for_timeout(500)
             page.screenshot(path=Path(dest) / "diagnostico-10.png")
