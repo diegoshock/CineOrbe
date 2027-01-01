@@ -158,7 +158,7 @@ input {
 input::placeholder {
   color: #dddce4;
 }
-header input {
+header > input {
   flex-basis: 100%;
   animation: appear 0.25s;
 }
@@ -477,7 +477,7 @@ dialog::backdrop {
     scrollbar-width: none;
     white-space: nowrap;
   }
-  header input {
+  header > input {
     order: 4;
   }
   .hero {
