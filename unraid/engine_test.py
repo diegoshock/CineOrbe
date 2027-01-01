@@ -9,7 +9,7 @@ import tempfile
 import time
 from playwright.sync_api import sync_playwright
 
-IMAGE = os.getenv("TEST_IMAGE", "cineorbe:engine-1.5")
+IMAGE = os.getenv("TEST_IMAGE", "cineorbe:engine-1.6")
 FIRST_IMAGE = os.getenv("UPGRADE_FROM", IMAGE)
 
 
@@ -81,7 +81,7 @@ def test(root, browser):
                 assert api.post(url+"/api/upload/blocked.mp4",data="test").status==403
                 if not first:
                     diag=api.get(url+"/api/operations").json()
-                    assert diag["version"]=="1.5.0" and diag["readonly"]
+                    assert diag["version"]=="1.6.0" and diag["readonly"]
                     assert diag["inventory"]["files"]==8
                     tag=api.get(url+"/api/library").headers["etag"]
                     assert api.get(url+"/api/library",headers={"If-None-Match":tag}).status==304
@@ -118,6 +118,7 @@ def test(root, browser):
                     assert dashboard["scan"]==1200 and len(dashboard["devices"])==1
                     assert film["favorite"] and film["library"]=="Cine" and film["time"]==2
                     assert film["meta"]["saga"]=="Horizontes"
+                    assert api.get(url+"/api/progress/"+film["id"]).json()["marks"]==[1]
                     assert api.get(url+"/api/art/"+film["id"]+"/poster").body()==poster
                     print("Custom poster and metadata restored",flush=True)
                     print("Restore and pre-restore snapshot verified in third container",flush=True)
@@ -130,6 +131,7 @@ def test(root, browser):
                     edits=url+"/api/items/"+film["id"]
                     assert api.post(art,data=poster).ok
                     assert api.post(edits,data={"edits":{"saga":"Horizontes"}}).ok
+                    assert api.post(url+"/api/bookmarks/"+film["id"],data={"second":1,"remove":False}).ok
                     assert api.post(ops,data={"action":"backup"}).ok
                     assert api.post(art,data=b"").ok
                     assert api.post(edits,data={"edits":{}}).ok
