@@ -9,7 +9,7 @@ import tempfile
 import time
 from playwright.sync_api import sync_playwright
 
-IMAGE = os.getenv("TEST_IMAGE", "cineorbe:engine-0.6")
+IMAGE = os.getenv("TEST_IMAGE", "cineorbe:engine-0.7")
 FIRST_IMAGE = os.getenv("UPGRADE_FROM", IMAGE)
 
 

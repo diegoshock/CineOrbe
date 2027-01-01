@@ -6,9 +6,9 @@ Servidor multimedia doméstico con interfaz web en español. Una imagen contiene
 
 ## Unraid desde GitHub Container Registry
 
-La plantilla usa `ghcr.io/diegoshock/cineorbe:engine-0.6` para amd64. Si el paquete es privado, su propietario puede habilitar el acceso público en GitHub Packages. Una plantilla pública por sí sola no concede acceso al paquete.
+La plantilla usa `ghcr.io/diegoshock/cineorbe:engine-0.7` para amd64. Si el paquete es privado, su propietario puede habilitar el acceso público en GitHub Packages. Una plantilla pública por sí sola no concede acceso al paquete.
 
-Para actualizar una instalación 0.2 a 0.5, detén Cineorbe y haz una copia de seguridad de /config. En **Docker → Cineorbe → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-0.6` y pulsa **Apply**. Conserva el puerto 18473 y los cuatro montajes. Descargar otra vez el XML por sí solo no cambia la imagen del contenedor existente.
+Para actualizar una instalación 0.2 a 0.6, detén Cineorbe y haz una copia de seguridad de /config. En **Docker → Cineorbe → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-0.7` y pulsa **Apply**. Conserva el puerto 18473 y los cuatro montajes. Descargar otra vez el XML por sí solo no cambia la imagen del contenedor existente.
 
 En la terminal de Unraid, descarga el instalador de la plantilla y confirma las tres rutas. Pulsa Intro para aceptar cada sugerencia o escribe la ruta real del NAS.
 
@@ -42,7 +42,7 @@ La imagen usa UID 99 y GID 100. Si los directorios ya existen, comprueba sus per
 ## Construcción opcional para desarrollo
 
 ```sh
-docker build -t cineorbe:engine-0.6 'https://github.com/diegoshock/CineOrbe.git#docker-engine'
+docker build -t cineorbe:engine-0.7 'https://github.com/diegoshock/CineOrbe.git#docker-engine'
 ```
 
 La etiqueta local sirve para el script de pruebas y para `unraid/run.sh`. La plantilla XML descarga la imagen de GHCR directamente.
@@ -59,7 +59,7 @@ docker run -d --name Cineorbe --restart unless-stopped --init \
   -v /srv/cineorbe/cache:/cache \
   -v /srv/movies:/media/Peliculas:ro \
   -v /srv/tv:/media/Series:ro \
-  cineorbe:engine-0.6
+  cineorbe:engine-0.7
 ```
 
 El primer inicio también requiere la clave de /config/setup-key. No expongas el puerto directamente a Internet. Usa una VPN o un proxy con TLS. Para cookies exclusivas de HTTPS define CINEORBE_SECURE=1. Las sesiones duran 12 horas. La cuenta administradora puede crear usuarios, asignar una biblioteca o todas y cambiar contraseñas. Editar una cuenta revoca sus sesiones. El acceso por carpeta se combina con el límite de edad opcional.
@@ -86,6 +86,14 @@ Cada carpeta inmediata bajo /media es una biblioteca. En el engranaje de adminis
 - MP4, MKV, WebM, MOV, AVI y M4V. Usa nombres S01E02 o 1x02. Para cada episodio se admite un NFO y un WebVTT del mismo nombre. También se leen movie.nfo, tvshow.nfo y JPEG con sufijos -poster y -fanart.
 - El inventario se actualiza al inicio y cada 900 segundos por defecto. SCAN_INTERVAL admite de 30 a 86400 segundos. **Analizar ahora** solicita un inventario adicional. **Actualizar fichas** vuelve a generar los metadatos. No se siguen enlaces simbólicos. Los archivos inaccesibles pueden desaparecer del inventario hasta el siguiente análisis.
 - TMDB_TOKEN es opcional. Si lo configuras, el servidor puede enviar títulos de las bibliotecas a TMDB para completar fichas y arte. Se omite el modo Personal. Configura el tipo antes de activar el token si tienes vídeos privados. Sin token se usan los archivos locales y fotogramas. Este producto utiliza la API de TMDB pero no está respaldado ni certificado por TMDB.
+## Explorar el catálogo en Engine 0.7
+
+En **Inicio**, usa las flechas del carrusel o desliza la portada. **Más información** abre la ficha a pantalla completa. Pulsa un nombre de reparto, dirección o productora para ver los títulos de esa persona o empresa disponibles para tu perfil.
+
+La lupa busca en todas las bibliotecas permitidas. Puedes combinar palabras sin tildes, limitar la búsqueda por campo y filtrar por año, género o biblioteca. Las sugerencias y las imágenes dependen de los metadatos disponibles.
+
+**Para ti** calcula recomendaciones en el navegador con hasta 24 títulos del historial reciente y los favoritos. Da más peso a los favoritos y a la actividad reciente. Compara géneros, reparto, dirección, productora, saga y artista. Si no encuentra coincidencias, oculta la fila. Las fichas también muestran títulos relacionados sin exigir historial previo.
+
 ## Administración avanzada en Engine 0.6
 
 Abre **Administración → Tu servidor** con la cuenta administradora. El panel consulta el servidor cada cinco segundos.
@@ -154,7 +162,7 @@ Para añadir otra carpeta en Docker Manager, monta su ruta en modo de solo lectu
 - En cada biblioteca escribe el idioma y la región, por ejemplo `es-CL`. Con TMDB_TOKEN, el servidor busca por ID, título y año según los datos disponibles. Admite uniqueid de IMDb y TMDB en NFO y nombres con tt1234567 o tmdb-123. Las consultas se almacenan 24 horas. El arte local tiene prioridad. En **Créditos y archivo**, el administrador puede guardar `tt1234567` o `tmdb:123` y borrar el campo para restaurar la detección automática. En episodios usa el ID de la serie y corrige cada archivo por separado.
 - Las versiones se agrupan por ID o por título y año dentro de la biblioteca. Los posibles duplicados coinciden en tamaño y muestras de los primeros y últimos 64 KiB. Comprueba los archivos completos antes de tomar decisiones.
 - Las series admiten especiales S00, season.jpg, avance automático y avisos de huecos en la numeración hasta el último episodio disponible de cada temporada normal, con un límite de 2000. No se comprueban temporadas ausentes ni episodios posteriores al último archivo.
-- **Mi lista y colecciones** guarda listas por perfil. El filtro de colecciones incluye sagas. **Historial** resume completados, pendientes y favoritos. **Porque viste** usa géneros del historial reciente. **Tendencias** cuenta perfiles distintos con actividad por archivo en siete días, incluido el marcado manual. **Estrenos recientes** utiliza el año actual y el anterior.
+- **Mi lista y colecciones** guarda listas por perfil. El filtro de colecciones incluye sagas. **Historial** resume completados, pendientes y favoritos. **Para ti** combina el historial y los favoritos del perfil. **Tendencias** cuenta perfiles distintos con actividad por archivo en siete días, incluido el marcado manual. **Estrenos recientes** utiliza el año actual y el anterior.
 
 ## Operación
 
@@ -165,5 +173,5 @@ Para migrar desde la versión de perfiles, copia el contenido del antiguo data/ 
 ## Verificación para desarrollo
 
 - `python3 unraid/engine_test.py` comprueba la imagen local con tres contenedores sucesivos, almacenamiento temporal y una biblioteca de prueba. En el equipo de pruebas requiere Docker Engine, FFmpeg, Chromium y Playwright para Python.
-- Para ensayar una actualización con dos imágenes ya descargadas, usa `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-0.5 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-0.6 python3 unraid/engine_test.py`.
-- Para probar el código fuera de la imagen, ejecuta `npm ci`, `npm run build`, `cargo build --locked`, `npm test`, `python3 playback_test.py`, `python3 metadata_test.py`, `python3 operations_test.py` y `python3 browser_test.py` desde la raíz. Se necesitan Node 24, Rust estable, un compilador C, Python 3, FFmpeg, FFprobe, curl y OpenSSL. El puerto 8080 debe estar libre.
+- Para ensayar una actualización con dos imágenes ya descargadas, usa `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-0.6 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-0.7 python3 unraid/engine_test.py`.
+- Para probar el código fuera de la imagen, ejecuta `npm ci`, `npm run build`, `cargo build --locked`, `npm test`, `python3 playback_test.py`, `python3 metadata_test.py`, `python3 operations_test.py`, `python3 browser_test.py` y `python3 discovery_test.py` desde la raíz. Se necesitan Node 24, Rust estable, un compilador C, Python 3, FFmpeg, FFprobe, curl y OpenSSL. Ejecuta las pruebas en serie porque comparten el puerto local 8080.
