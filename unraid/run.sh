@@ -27,4 +27,4 @@ docker run -d --pull=never --name Cineorbe --restart unless-stopped \
   --mount "type=bind,src=$APPDATA/cache,dst=/cache" \
   --mount "type=bind,src=$MOVIES,dst=/media/Peliculas,readonly" \
   --mount "type=bind,src=$TV,dst=/media/Series,readonly" \
-  cineorbe:engine-0.4
+  cineorbe:engine-0.5

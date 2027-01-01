@@ -1,0 +1,561 @@
+import React, { useEffect, useState, useRef } from "react";
+import {
+  Play,
+  Pause,
+  RotateCcw,
+  RotateCw,
+  Maximize,
+  Volume2,
+  VolumeX,
+  X,
+  Palette,
+  Orbit,
+  Rocket,
+  Cat,
+  Gamepad2,
+  Clapperboard,
+  Star,
+  Mountain,
+  Headphones,
+} from "lucide-react";
+
+const icons = [
+  Orbit,
+  Rocket,
+  Cat,
+  Gamepad2,
+  Clapperboard,
+  Star,
+  Mountain,
+  Headphones,
+];
+export function Avatar({ n }: { n: number }) {
+  const Icon = icons[n] || Orbit;
+  return <Icon aria-hidden size={24} />;
+}
+const sections = {
+  hero: "Destacado",
+  continue: "Seguir reproduciendo",
+  recent: "Recién añadidos",
+  recommend: "Porque viste",
+  trends: "Tendencias",
+  premieres: "Estrenos recientes",
+};
+function ink(hex: string) {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const n = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return n <= 0.04045 ? n / 12.92 : Math.pow((n + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff";
+}
+const defaults = {
+  avatar: 0,
+  color: "#dc143c",
+  hidden: [] as string[],
+  tv: false,
+  autoplay: true,
+};
+type Options = typeof defaults;
+export function usePreferences() {
+  const [options, set] = useState(defaults);
+  const [ready, loaded] = useState(false);
+  useEffect(() => {
+    fetch("/api/preferences")
+      .then((r) => {
+        if (!r.ok) throw Error();
+        return r.json();
+      })
+      .then((v) => {
+        set({ ...defaults, ...v });
+        loaded(true);
+      })
+      .catch(() => loaded(false));
+  }, []);
+  useEffect(() => {
+    document.documentElement.style.setProperty("--red", options.color);
+    document.documentElement.style.setProperty("--ink", ink(options.color));
+    document.body.classList.toggle("tv", options.tv);
+    return () => {
+      document.documentElement.style.removeProperty("--red");
+      document.documentElement.style.removeProperty("--ink");
+      document.body.classList.remove("tv");
+    };
+  }, [options]);
+  useEffect(() => {
+    if (!options.tv) return;
+    function navigate(e: KeyboardEvent) {
+      const active = document.activeElement as HTMLElement;
+      const dialog = document.querySelector(
+        "dialog[open]",
+      ) as HTMLDialogElement | null;
+      const root = document.fullscreenElement || dialog || document;
+      if (e.key === "Escape" && !dialog && !document.fullscreenElement) {
+        document.querySelector<HTMLButtonElement>(".player > button")?.click();
+        return;
+      }
+      if (
+        !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) ||
+        e.altKey ||
+        e.ctrlKey
+      )
+        return;
+      if (
+        active.matches("input:not([type=checkbox]),select") &&
+        ["ArrowLeft", "ArrowRight"].includes(e.key)
+      )
+        return;
+      if (active.matches("select") && e.shiftKey) return;
+      const nodes = Array.from(
+        root.querySelectorAll<HTMLElement>(
+          "button:enabled,summary,a[href],input:enabled,select:enabled",
+        ),
+      ).filter(
+        (n) =>
+          n.getClientRects().length &&
+          getComputedStyle(n).visibility === "visible",
+      );
+      e.preventDefault();
+      let next = nodes[0];
+      if (nodes.includes(active)) {
+        const r = active.getBoundingClientRect();
+        const horizontal = ["ArrowLeft", "ArrowRight"].includes(e.key);
+        const sign = ["ArrowDown", "ArrowRight"].includes(e.key) ? 1 : -1;
+        let score = Infinity;
+        next = active;
+        for (const n of nodes) {
+          const b = n.getBoundingClientRect();
+          const dx = b.left + b.width / 2 - r.left - r.width / 2,
+            dy = b.top + b.height / 2 - r.top - r.height / 2;
+          const forward = (horizontal ? dx : dy) * sign,
+            offset = Math.abs(horizontal ? dy : dx);
+          if (forward < 4 || offset > forward * 2) continue;
+          const cost = forward + offset * 3;
+          if (cost < score) {
+            next = n;
+            score = cost;
+          }
+        }
+      }
+      next?.focus({ preventScroll: true });
+      next?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    window.addEventListener("keydown", navigate);
+    return () => window.removeEventListener("keydown", navigate);
+  }, [options.tv]);
+  return {
+    options,
+    visible: (key: string) => !options.hidden.includes(key),
+    panel: <Preferences options={options} save={set} ready={ready} />,
+  };
+}
+function Preferences({
+  options,
+  save,
+  ready,
+}: {
+  options: Options;
+  save: (v: Options) => void;
+  ready: boolean;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [form, set] = useState(options),
+    [error, fail] = useState("");
+  const patch = (p: Partial<Options>) => set({ ...form, ...p });
+  return (
+    <>
+      <button
+        title="Personalizar"
+        aria-label="Personalizar"
+        onClick={() => {
+          set(options);
+          fail("");
+          ref.current?.showModal();
+        }}
+      >
+        <Avatar n={options.avatar} />
+      </button>
+      <dialog
+        className="prefs"
+        ref={ref}
+        style={
+          {
+            "--red": form.color,
+            "--ink": ink(form.color),
+          } as React.CSSProperties
+        }
+      >
+        <button
+          className="close"
+          aria-label="Cerrar preferencias"
+          onClick={() => ref.current?.close()}
+        >
+          <X />
+        </button>
+        <small>
+          <Palette size={16} /> Mi perfil
+        </small>
+        <h2>Personalizar</h2>
+        <h3>Avatar</h3>
+        <div className="choices">
+          {icons.map((_, n) => (
+            <button
+              key={n}
+              aria-label={"Avatar " + (n + 1)}
+              aria-pressed={form.avatar === n}
+              onClick={() => patch({ avatar: n })}
+            >
+              <Avatar n={n} />
+            </button>
+          ))}
+        </div>
+        <h3>Color de acento</h3>
+        <div className="choices">
+          {Object.entries({
+            Crimson: "#dc143c",
+            Violeta: "#8647de",
+            Azul: "#2267d5",
+            Océano: "#007d87",
+            Bosque: "#188052",
+            Ámbar: "#b45512",
+          }).map(([name, color]) => (
+            <button
+              key={name}
+              title={name}
+              aria-label={name}
+              aria-pressed={form.color === color}
+              style={{ background: color }}
+              onClick={() => patch({ color })}
+            />
+          ))}
+          <input
+            type="color"
+            aria-label="Color personalizado"
+            value={form.color}
+            onChange={(e) => patch({ color: e.target.value })}
+          />
+        </div>
+        <h3>Inicio</h3>
+        <div className="checks">
+          {Object.entries(sections).map(([key, name]) => (
+            <label key={key}>
+              <input
+                type="checkbox"
+                checked={!form.hidden.includes(key)}
+                onChange={(e) =>
+                  patch({
+                    hidden: e.target.checked
+                      ? form.hidden.filter((k) => k !== key)
+                      : [...form.hidden, key],
+                  })
+                }
+              />
+              {name}
+            </label>
+          ))}
+        </div>
+        <h3>Reproducción y pantalla</h3>
+        <label>
+          <input
+            type="checkbox"
+            checked={form.autoplay}
+            onChange={(e) => patch({ autoplay: e.target.checked })}
+          />
+          Reproducir el siguiente episodio
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={form.tv}
+            onChange={(e) => patch({ tv: e.target.checked })}
+          />
+          Modo TV · flechas y botón OK
+        </label>
+        <p role="alert">
+          {ready ? error : "No se han cargado las preferencias."}
+        </p>
+        <button
+          className="primary"
+          disabled={!ready}
+          onClick={async () => {
+            const res = await fetch("/api/preferences", {
+              method: "POST",
+              body: JSON.stringify(form),
+              headers: { "Content-Type": "application/json" },
+            }).catch(() => null);
+            if (!res?.ok) {
+              fail("No se han guardado los cambios.");
+              return;
+            }
+            save(form);
+            ref.current?.close();
+          }}
+        >
+          Guardar preferencias
+        </button>
+      </dialog>
+    </>
+  );
+}
+export type Markers = { intro?: number[]; credits?: number[] };
+export function Guidance({
+  age,
+  markers,
+  onSave,
+}: {
+  age: number | null;
+  markers?: Markers;
+  onSave: (data: object) => void;
+}) {
+  const [error, fail] = useState("");
+  return (
+    <details className="guidance">
+      <summary>Edad y saltos de reproducción</summary>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const data = new FormData(e.currentTarget);
+          const guidance: Markers & { age: number | null } = {
+            age: data.get("age") === "" ? null : Number(data.get("age")),
+          };
+          for (const key of ["intro", "credits"] as const) {
+            const a = data.get(key + "Start"),
+              b = data.get(key + "End");
+            if (!a && !b) continue;
+            if (!a || !b || Number(a) >= Number(b)) {
+              fail("Indica un inicio y un final posterior en segundos.");
+              return;
+            }
+            guidance[key] = [Number(a), Number(b)];
+          }
+          fail("");
+          onSave({ guidance });
+        }}
+      >
+        <label>
+          Edad mínima
+          <input
+            type="number"
+            min="0"
+            max="18"
+            name="age"
+            placeholder="Sin clasificar"
+            defaultValue={age ?? ""}
+          />
+        </label>
+        {(["intro", "credits"] as const).map((key) => (
+          <fieldset key={key}>
+            <legend>
+              {key === "intro" ? "Introducción" : "Créditos"} · segundos
+            </legend>
+            {["Start", "End"].map((part, n) => (
+              <label key={part}>
+                {n ? "Fin" : "Inicio"}
+                <input
+                  name={key + part}
+                  type="number"
+                  min="0"
+                  max="604800"
+                  step="any"
+                  defaultValue={markers?.[key]?.[n]}
+                />
+              </label>
+            ))}
+          </fieldset>
+        ))}
+        <p>
+          {error ||
+            "Los intervalos manuales tienen prioridad sobre los capítulos del archivo."}
+        </p>
+        <button>Guardar edad y saltos</button>
+      </form>
+    </details>
+  );
+}
+function clock(time: number) {
+  const n = Number.isFinite(time) ? Math.floor(time) : 0;
+  return [Math.floor(n / 3600), Math.floor(n / 60) % 60, n % 60]
+    .slice(n >= 3600 ? 0 : 1)
+    .map((x) => String(x).padStart(2, "0"))
+    .join(":");
+}
+export function Transport({
+  video,
+  markers,
+  duration,
+}: {
+  video: React.RefObject<HTMLVideoElement | null>;
+  markers: Markers;
+  duration: number;
+}) {
+  const [time, T] = useState(0),
+    [length, L] = useState(0),
+    [paused, P] = useState(true),
+    [volume, V] = useState(1),
+    [error, E] = useState("");
+  useEffect(() => {
+    const v = video.current!;
+    function sync() {
+      T(v.currentTime);
+      L(Number.isFinite(v.duration) ? v.duration : duration);
+      P(v.paused);
+      V(v.muted ? 0 : v.volume);
+    }
+    const events = [
+      "timeupdate",
+      "play",
+      "pause",
+      "volumechange",
+      "durationchange",
+      "loadedmetadata",
+    ];
+    sync();
+    events.forEach((e) => v.addEventListener(e, sync));
+    function keys(e: KeyboardEvent) {
+      if (
+        document.querySelector("dialog[open]") ||
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLSelectElement
+      )
+        return;
+      if (
+        e.key === "MediaPlayPause" ||
+        e.key === "k" ||
+        (e.code === "Space" && !(e.target instanceof HTMLButtonElement))
+      ) {
+        e.preventDefault();
+        toggle();
+      }
+      if (e.key === "MediaFastForward") v.currentTime += 10;
+      if (e.key === "MediaRewind")
+        v.currentTime = Math.max(0, v.currentTime - 10);
+    }
+    function toggle() {
+      if (v.paused) v.play().catch(() => E("No se pudo iniciar el vídeo"));
+      else v.pause();
+    }
+    if (document.body.classList.contains("tv"))
+      v.parentElement
+        ?.querySelector<HTMLButtonElement>(".transport > div button")
+        ?.focus();
+    v.addEventListener("click", toggle);
+    window.addEventListener("keydown", keys);
+    return () => {
+      events.forEach((e) => v.removeEventListener(e, sync));
+      v.removeEventListener("click", toggle);
+      window.removeEventListener("keydown", keys);
+    };
+  }, [duration]);
+  const v = () => video.current!;
+  const seek = (n: number) => {
+    const el = v();
+    const max = el.seekable.length
+      ? el.seekable.end(el.seekable.length - 1)
+      : length;
+    if (n > max + 0.5) {
+      E("Ese tramo todavía se está convirtiendo.");
+      return;
+    }
+    E("");
+    el.currentTime = Math.max(0, Math.min(n, max));
+  };
+  const skip = (["intro", "credits"] as const).find((key) => {
+    const range = markers[key];
+    return range && time >= range[0] && time < range[1];
+  });
+  return (
+    <div className="transport">
+      {skip && (
+        <button
+          className="skip primary"
+          onClick={() => seek(markers[skip]![1])}
+        >
+          {skip === "intro" ? "Saltar introducción" : "Saltar créditos"}
+        </button>
+      )}
+      <input
+        type="range"
+        aria-label="Posición"
+        min="0"
+        max={Math.max(length, duration, time)}
+        step="0.1"
+        value={time}
+        onChange={(e) => seek(+e.target.value)}
+      />
+      <div>
+        <button
+          aria-label={paused ? "Reproducir" : "Pausar"}
+          className="primary"
+          onClick={() => v().click()}
+        >
+          {paused ? <Play /> : <Pause />}
+        </button>
+        <button
+          aria-label="Retroceder 10 segundos"
+          onClick={() => seek(time - 10)}
+        >
+          <RotateCcw size={18} />
+          10
+        </button>
+        <button
+          aria-label="Avanzar 10 segundos"
+          onClick={() => seek(Math.min(time + 10, Math.max(length, duration)))}
+        >
+          <RotateCw size={18} />
+          10
+        </button>
+        <time>
+          {clock(time)} / {clock(Math.max(length, duration))}
+        </time>
+        <button
+          aria-label={volume ? "Silenciar" : "Activar sonido"}
+          onClick={() => {
+            const el = v();
+            el.muted = !!volume;
+            if (!el.volume) el.volume = 1;
+          }}
+        >
+          {volume ? <Volume2 /> : <VolumeX />}
+        </button>
+        <input
+          aria-label="Volumen"
+          type="range"
+          min={0}
+          max={1}
+          step=".05"
+          value={volume}
+          onChange={(e) => {
+            v().muted = false;
+            v().volume = +e.target.value;
+          }}
+        />
+        <select
+          aria-label="Velocidad"
+          defaultValue="1"
+          onChange={(e) => (v().playbackRate = +e.target.value)}
+        >
+          {[0.5, 0.75, 1, 1.25, 1.5, 2].map((n) => (
+            <option key={n} value={n}>
+              {n}×
+            </option>
+          ))}
+        </select>
+        <button
+          aria-label="Pantalla completa"
+          onClick={async () => {
+            try {
+              if (document.fullscreenElement) await document.exitFullscreen();
+              else if (document.fullscreenEnabled)
+                await v().parentElement!.requestFullscreen();
+              else (v() as any).webkitEnterFullscreen();
+            } catch {
+              E("Pantalla completa no disponible.");
+            }
+          }}
+        >
+          <Maximize />
+        </button>
+      </div>
+      {error && <span role="status">{error}</span>}
+    </div>
+  );
+}

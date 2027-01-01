@@ -1,3 +1,9 @@
+import {
+  usePreferences,
+  Transport,
+  Guidance,
+  type Markers,
+} from "./experience";
 import { Access } from "./accounts";
 import {
   Play,
@@ -13,6 +19,8 @@ import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import Hls from "hls.js";
 type Item = {
+  age: number | null;
+  markers?: Markers;
   id: string;
   filename: string;
   lists: string[];
@@ -59,12 +67,14 @@ type Item = {
   };
 };
 function Player({
+  autoplay,
   item: i,
   next,
   playNext,
   close,
   profile,
 }: {
+  autoplay: boolean;
   next?: Item;
   playNext: () => void;
   profile: number;
@@ -76,6 +86,7 @@ function Player({
     [status, setStatus] = useState(""),
     [url, setUrl] = useState("/media/" + i.id + "/video");
   type Tracks = {
+    markers: Markers;
     audio: string[];
     subtitles: { key: string; label: string }[];
     copy: boolean;
@@ -235,61 +246,67 @@ function Player({
         ← Biblioteca
       </button>
       <h2>{i.title}</h2>
-      <video
-        ref={video}
-        controls
-        autoPlay
-        playsInline
-        onLoadedMetadata={() => {
-          video.current!.currentTime = resume.current;
-        }}
-        onPlaying={() => report()}
-        onResize={(e) => setResolution(e.currentTarget.videoHeight)}
-        onPause={() => {
-          save();
-          report();
-        }}
-        onEnded={() => {
-          save();
-          report(true);
-          if (next) playNext();
-        }}
-        onError={async () => {
-          if (i.meta?.music) {
-            setStatus("Audio no compatible con este navegador");
-            return;
-          }
-          if (mode !== "Direct Play" || fallback.current) {
-            setStatus("Prueba otra calidad o vuelve al original.");
-            return;
-          }
-          fallback.current = true;
-          const info =
-            tracks ||
-            (await fetch("/api/tracks/" + i.id)
-              .then((r) => r.json())
-              .catch(() => null));
-          if (!stopped.current) convert(info?.copy ? "copy" : "auto");
-        }}
-      >
-        {subtitle && (
-          <track
-            key={subtitle}
-            default
-            kind="subtitles"
-            label={
-              tracks?.subtitles.find((t) => t.key === subtitle)?.label ||
-              "Local"
+      <div className="theater">
+        <video
+          ref={video}
+          autoPlay
+          playsInline
+          onLoadedMetadata={() => {
+            video.current!.currentTime = resume.current;
+          }}
+          onPlaying={() => report()}
+          onResize={(e) => setResolution(e.currentTarget.videoHeight)}
+          onPause={() => {
+            save();
+            report();
+          }}
+          onEnded={() => {
+            save();
+            report(true);
+            if (next && autoplay) playNext();
+          }}
+          onError={async () => {
+            if (i.meta?.music) {
+              setStatus("Audio no compatible con este navegador");
+              return;
             }
-            src={
-              subtitle === "local"
-                ? "/media/" + i.id + "/subs"
-                : "/api/subtitles/" + i.id + "/" + subtitle
+            if (mode !== "Direct Play" || fallback.current) {
+              setStatus("Prueba otra calidad o vuelve al original.");
+              return;
             }
-            onError={() => setStatus("No se pudo cargar el subtítulo")}
-          />
-        )}
-      </video>
+            fallback.current = true;
+            const info =
+              tracks ||
+              (await fetch("/api/tracks/" + i.id)
+                .then((r) => r.json())
+                .catch(() => null));
+            if (!stopped.current) convert(info?.copy ? "copy" : "auto");
+          }}
+        >
+          {subtitle && (
+            <track
+              key={subtitle}
+              default
+              kind="subtitles"
+              label={
+                tracks?.subtitles.find((t) => t.key === subtitle)?.label ||
+                "Local"
+              }
+              src={
+                subtitle === "local"
+                  ? "/media/" + i.id + "/subs"
+                  : "/api/subtitles/" + i.id + "/" + subtitle
+              }
+              onError={() => setStatus("No se pudo cargar el subtítulo")}
+            />
+          )}
+        </video>
+        <Transport
+          video={video}
+          markers={{ ...tracks?.markers, ...i.markers }}
+          duration={i.meta?.seconds || 0}
+        />
+      </div>
       {next && (
         <button
           className="primary"
@@ -607,7 +624,7 @@ function Shelf({
                 />
               )}
               {i.favorite && (
-                <Heart className="heart" size={21} fill="crimson" />
+                <Heart className="heart" size={21} fill="var(--red)" />
               )}
               <Info className="hoverPlay" />
               {i.time > 0 && (
@@ -752,10 +769,18 @@ function TitleSheet({
           aria-pressed={item.favorite}
           onClick={() => favorite(item)}
         >
-          <Heart fill={item.favorite ? "crimson" : "none"} />
+          <Heart fill={item.favorite ? "var(--red)" : "none"} />
         </button>
       </div>
       {!list.length && watched(item)}
+      {admin && !list.length && (
+        <Guidance
+          key={item.id}
+          age={item.age}
+          markers={item.markers}
+          onSave={(d) => edit(item, d)}
+        />
+      )}
       {m?.trailer && (
         <a
           className="trailer"
@@ -881,6 +906,13 @@ function TitleSheet({
                 </div>
               </button>
               {watched(i)}
+              {admin && (
+                <Guidance
+                  age={i.age}
+                  markers={i.markers}
+                  onSave={(d) => edit(i, d)}
+                />
+              )}
             </div>
           ))}
         </>
@@ -905,6 +937,7 @@ function Library({
   open: () => void;
   controls: React.ReactNode;
 }) {
+  const { options, visible, panel } = usePreferences();
   const [items, set] = useState<Item[]>(),
     [tab, T] = useState(0),
     [query, Q] = useState(""),
@@ -1024,6 +1057,7 @@ function Library({
                   T(n);
                   setRoot("");
                   setGenre("");
+                  setCollection("");
                   Q("");
                   search(false);
                 }}
@@ -1058,6 +1092,7 @@ function Library({
             >
               <RefreshCw className={busy ? "spin" : ""} />
             </button>
+            {panel}
             {controls}
           </div>
         )}
@@ -1081,6 +1116,7 @@ function Library({
       {error ||
         (current ? (
           <Player
+            autoplay={options.autoplay}
             key={current.id}
             next={next}
             playNext={() => {
@@ -1119,7 +1155,9 @@ function Library({
           </article>
         ) : (
           <>
-            {featured && <Hero entries={showcase} play={play} />}
+            {featured && visible("hero") && (
+              <Hero entries={showcase} play={play} />
+            )}
             <div className="library" key={tab}>
               <div className="filters">
                 <select
@@ -1165,20 +1203,24 @@ function Library({
               {!filtered.length && <p>Sin resultados</p>}
               {featured ? (
                 <>
-                  <Shelf
-                    rail
-                    label="Seguir reproduciendo"
-                    entries={playing}
-                    select={play}
-                  />
-                  <Shelf
-                    rail
-                    group
-                    label="Recién añadidos"
-                    entries={showcase}
-                    select={(i) => inspect(i.id)}
-                  />
-                  {seed && (
+                  {visible("continue") && (
+                    <Shelf
+                      rail
+                      label="Seguir reproduciendo"
+                      entries={playing}
+                      select={play}
+                    />
+                  )}
+                  {visible("recent") && (
+                    <Shelf
+                      rail
+                      group
+                      label="Recién añadidos"
+                      entries={showcase}
+                      select={(i) => inspect(i.id)}
+                    />
+                  )}
+                  {visible("recommend") && seed && (
                     <Shelf
                       rail
                       group
@@ -1198,34 +1240,39 @@ function Library({
                       select={(i) => inspect(i.id)}
                     />
                   )}
-                  <Shelf
-                    rail
-                    group
-                    label="Tendencias · últimos 7 días"
-                    entries={collapse(
-                      filtered
-                        .filter((i) => i.trend)
-                        .sort((a, b) => b.trend - a.trend),
-                    ).slice(0, 16)}
-                    select={(i) => inspect(i.id)}
-                  />
-                  <Shelf
-                    rail
-                    group
-                    label="Estrenos recientes"
-                    entries={collapse(
-                      filtered
-                        .filter(
-                          (i) =>
-                            Number(i.meta?.year) >=
-                            new Date().getFullYear() - 1,
-                        )
-                        .sort(
-                          (a, b) => Number(b.meta?.year) - Number(a.meta?.year),
-                        ),
-                    ).slice(0, 16)}
-                    select={(i) => inspect(i.id)}
-                  />
+                  {visible("trends") && (
+                    <Shelf
+                      rail
+                      group
+                      label="Tendencias · últimos 7 días"
+                      entries={collapse(
+                        filtered
+                          .filter((i) => i.trend)
+                          .sort((a, b) => b.trend - a.trend),
+                      ).slice(0, 16)}
+                      select={(i) => inspect(i.id)}
+                    />
+                  )}
+                  {visible("premieres") && (
+                    <Shelf
+                      rail
+                      group
+                      label="Estrenos recientes"
+                      entries={collapse(
+                        filtered
+                          .filter(
+                            (i) =>
+                              Number(i.meta?.year) >=
+                              new Date().getFullYear() - 1,
+                          )
+                          .sort(
+                            (a, b) =>
+                              Number(b.meta?.year) - Number(a.meta?.year),
+                          ),
+                      ).slice(0, 16)}
+                      select={(i) => inspect(i.id)}
+                    />
+                  )}
                   {roots.map(([r, label]) => (
                     <Shelf
                       rail

@@ -1,6 +1,10 @@
+import { Avatar } from "./experience";
 import React, { useState, useEffect, useRef } from "react";
 import { LogOut, Settings, Upload, ArrowRight, X } from "lucide-react";
 type Account = {
+  avatar: number;
+  pin: boolean;
+  limit: number | null;
   id: number;
   name: string;
   folder: string | null;
@@ -55,7 +59,7 @@ async function request(path: string, body?: unknown) {
     throw Error(
       (
         {
-          401: "Contraseña incorrecta.",
+          401: "Contraseña o PIN incorrectos.",
           403: "Comprueba la clave inicial en /config/setup-key.",
           409: "El nombre ya está en uso.",
           429: "Espera un minuto antes de reintentar.",
@@ -122,6 +126,8 @@ function Admin({
       await request("admin", {
         id,
         ...data,
+        limit: data.limit === "" ? null : Number(data.limit),
+        clearPin: data.clearPin === "on",
         folder: data.folder === "*" ? "" : String(data.folder).slice(1),
       });
       await update();
@@ -413,6 +419,37 @@ function Admin({
         </label>
         <Password optional={user?.enabled} />
         <label>
+          PIN adicional {user?.pin ? "· activo" : "· opcional"}
+          <input
+            type="password"
+            name="pin"
+            inputMode="numeric"
+            autoComplete="new-password"
+            pattern="[0-9]{4,8}"
+            placeholder={user?.pin ? "Vacío conserva el PIN" : "4 a 8 cifras"}
+          />
+        </label>
+        {user?.pin && (
+          <label className="clearPin">
+            <input type="checkbox" name="clearPin" /> Quitar PIN
+          </label>
+        )}
+        <label>
+          Control parental · edad máxima
+          <input
+            name="limit"
+            type="number"
+            min="0"
+            max="18"
+            defaultValue={user?.limit ?? ""}
+            placeholder="Sin límite"
+          />
+        </label>
+        <p>
+          Al fijar un límite se ocultan los archivos sin clasificar. Asigna la
+          edad mínima en cada ficha o episodio.
+        </p>
+        <label>
           Acceso a vídeos
           <select
             name="folder"
@@ -453,6 +490,7 @@ export function Access({
     open: () => void,
   ) => React.ReactNode;
 }) {
+  const [selected, choose] = useState(1);
   const [session, S] = useState<Session>(),
     [admin, A] = useState(false),
     [error, E] = useState(""),
@@ -484,6 +522,7 @@ export function Access({
   }
   if (!session) return <main>{error || "Cargando…"}</main>;
   const { current, profiles, setup } = session;
+  const account = profiles.find((p) => p.id === selected);
   if (!current)
     return (
       <main>
@@ -524,8 +563,15 @@ export function Access({
               </>
             ) : (
               <label>
-                Cuenta
-                <select name="id">
+                <span className="loginAvatar">
+                  <Avatar n={account?.avatar || 0} />
+                  Cuenta
+                </span>
+                <select
+                  name="id"
+                  value={selected}
+                  onChange={(e) => choose(+e.target.value)}
+                >
                   {profiles
                     .filter((p) => p.enabled)
                     .map((p) => (
@@ -542,7 +588,21 @@ export function Access({
                 <input name="key" type="password" required autoComplete="off" />
               </label>
             )}
-            <Password login={!setup} />
+            <Password key={selected} login={!setup} />
+            {!setup && account?.pin && (
+              <label>
+                PIN de perfil
+                <input
+                  key={selected}
+                  name="pin"
+                  type="password"
+                  required
+                  inputMode="numeric"
+                  pattern="[0-9]{4,8}"
+                  autoComplete="off"
+                />
+              </label>
+            )}
             <div role="alert">{error}</div>
             <button type="submit" disabled={busy}>
               {busy ? "Un momento…" : setup ? "Crear administrador" : "Entrar"}

@@ -115,3 +115,25 @@ post '{"roots":["Familia"],"label":"Cine","kind":"movie"}' libraries
 get "$base/api/library" >list
 python3 -c 'import json; i,=json.load(open("list"));assert not i["updated"] and i["lists"]==["Fin de semana"]'
 echo OK
+# A family account must not bypass a rating via a known stream URL.
+post '{"roots":["","Familia"],"label":"Grupo","kind":"auto"}' libraries
+post '{"guidance":{"age":7,"intro":[0,15],"credits":[16,18]}}' "items/$kid"
+post '{"avatar":3,"color":"#8647de","hidden":["hero"],"tv":true}' preferences
+post "{\"id\":2,\"name\":\"Ana\",\"folder\":\"\",\"password\":\"\",\"limit\":9,\"pin\":\"0964\"}" admin
+post '{}' logout
+test "$(status -H 'Content-Type: application/json' -d "{\"id\":2,\"password\":\"$pass\",\"pin\":\"1111\"}" "$base/api/login")" = 401
+post "{\"id\":2,\"password\":\"$pass\",\"pin\":\"0964\"}" login
+test "$(get "$base/api/preferences")" = '{}'
+get "$base/api/library" >list
+python3 -c 'import json; i,=json.load(open("list"));assert i["age"]==7 and i["markers"]["intro"]==[0,15]'
+test "$(status -H 'Content-Type: application/json' -d '{"guidance":{"age":0}}' "$base/api/items/$kid")" = 403
+for path in "media/$id/video" "assets-media/$id.jpg" "hls/$id-0/index.m3u8" "api/tracks/$id" "api/subtitles/$id/e0"; do
+ test "$(status "$base/$path")" = 404
+done
+post "{\"id\":1,\"password\":\"$pass\"}" login
+get "$base/api/preferences" | grep -q '#8647de'
+post '{"guidance":{"age":12}}' "items/$kid"
+post "{\"id\":2,\"password\":\"$pass\",\"pin\":\"0964\"}" login
+test "$(get "$base/api/library")" = '[]'
+test "$(status "$base/media/$kid/video")" = 404
+echo "Family access and PIN OK"

@@ -261,7 +261,26 @@ pub async fn item(
 ) -> Result<(), Error> {
     find(&u, &id)?;
     let c = db()?;
-    if let Some(on) = data["watched"].as_bool() {
+    if let Some(input) = data.get("guidance") {
+        u.admin()?;
+        let age = accounts::age(input.get("age").ok_or(BAD)?)?;
+        let mut markers = json!({});
+        for key in ["intro", "credits"] {
+            if let Some(range) = input.get(key) {
+                let start = range[0].as_f64().ok_or(BAD)?;
+                let end = range[1].as_f64().ok_or(BAD)?;
+                if start < 0. || end <= start || end > 604800. {
+                    return Err(BAD);
+                }
+                markers[key] = json!([start, end]);
+            }
+        }
+        c.execute(
+            "INSERT OR REPLACE INTO guidance VALUES(?,?,?)",
+            params![id, age, markers.to_string()],
+        )
+        .map_err(|_| FAIL)?;
+    } else if let Some(on) = data["watched"].as_bool() {
         c.execute(
             if on {
                 "INSERT OR REPLACE INTO playback VALUES(?,?,0,unixepoch())"
@@ -358,16 +377,16 @@ pub fn read(u: User) -> Result<Json<Vec<Value>>, Error> {
     let mut q=c.prepare("SELECT c.id,c.path,c.added,c.metadata,c.poster,c.subs,c.root,l.label,l.kind,coalesce(p.time,0.0),coalesce(p.updated,0),f.id IS NOT NULL,
  (SELECT json_group_array(name) FROM collections WHERE profile=?1 AND id=c.id),
  (SELECT count(*) FROM playback WHERE id=c.id AND updated>=unixepoch()-604800),
- (SELECT external FROM matches WHERE id=c.id)
- FROM catalog c JOIN libraries l USING(root)
+ (SELECT external FROM matches WHERE id=c.id),g.age,g.markers
+ FROM catalog c JOIN libraries l USING(root) LEFT JOIN guidance g ON g.id=c.id
  LEFT JOIN playback p ON p.id=c.id AND p.profile=?1
  LEFT JOIN favorites f ON f.id=c.id AND f.profile=?1
- WHERE l.kind!='disabled' AND (?2='' OR c.root=?2) ORDER BY c.added DESC,c.path").map_err(|_|FAIL)?;
-    let rows=q.query_map(params![u.id,u.folder],|r|{
+ WHERE l.kind!='disabled' AND (?2='' OR c.root=?2) AND (?3 IS NULL OR g.age<=?3) ORDER BY c.added DESC,c.path").map_err(|_|FAIL)?;
+    let rows=q.query_map(params![u.id,u.folder,u.limit],|r|{
  let p=PathBuf::from(r.get::<_,String>(1)?);
  let meta=r.get::<_,Option<String>>(3)?.and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or_default();
  let title=meta["title"].as_str().map(String::from).unwrap_or_else(||p.file_stem().unwrap().to_string_lossy().replace(['.','_']," "));
- Ok(json!({"id":r.get::<_,String>(0)?,"added":r.get::<_,i64>(2)?,"meta":meta,"poster":r.get::<_,bool>(4)?,"subs":r.get::<_,bool>(5)?,"root":r.get::<_,String>(6)?,"library":r.get::<_,String>(7)?,"kind":r.get::<_,String>(8)?,"time":r.get::<_,f64>(9)?,"updated":r.get::<_,i64>(10)?,"favorite":r.get::<_,bool>(11)?,"lists":serde_json::from_str::<Value>(&r.get::<_,String>(12)?).unwrap_or_default(),"trend":r.get::<_,i64>(13)?,"external":r.get::<_,Option<String>>(14)?,"filename":p.file_name().unwrap().to_string_lossy(),"title":title,"folder":p.parent().unwrap().strip_prefix("media").unwrap().to_string_lossy()}))
+ Ok(json!({"id":r.get::<_,String>(0)?,"added":r.get::<_,i64>(2)?,"meta":meta,"poster":r.get::<_,bool>(4)?,"subs":r.get::<_,bool>(5)?,"root":r.get::<_,String>(6)?,"library":r.get::<_,String>(7)?,"kind":r.get::<_,String>(8)?,"time":r.get::<_,f64>(9)?,"updated":r.get::<_,i64>(10)?,"favorite":r.get::<_,bool>(11)?,"lists":serde_json::from_str::<Value>(&r.get::<_,String>(12)?).unwrap_or_default(),"trend":r.get::<_,i64>(13)?,"external":r.get::<_,Option<String>>(14)?,"age":r.get::<_,Option<i64>>(15)?,"markers":r.get::<_,Option<String>>(16)?.and_then(|s|serde_json::from_str::<Value>(&s).ok()),"filename":p.file_name().unwrap().to_string_lossy(),"title":title,"folder":p.parent().unwrap().strip_prefix("media").unwrap().to_string_lossy()}))
  }).map_err(|_|FAIL)?;
     Ok(Json(rows.collect::<Result<Vec<_>, _>>().map_err(|_| FAIL)?))
 }

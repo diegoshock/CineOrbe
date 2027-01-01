@@ -93,7 +93,7 @@ button:active {
   transform: scale(0.91);
 }
 :focus-visible {
-  outline: 2px solid #ff6483;
+  outline: 2px solid color-mix(in srgb, var(--red), white 40%);
   outline-offset: 3px;
 }
 button:disabled {
@@ -116,7 +116,7 @@ nav button[aria-pressed="true"],
 article button,
 button[type="submit"] {
   background: var(--red);
-  box-shadow: 0 6px 28px #dc143c42;
+  box-shadow: 0 6px 28px color-mix(in srgb, var(--red) 26%, transparent);
   border: none;
 }
 .tools,
@@ -263,8 +263,8 @@ article button {
 .primary:hover,
 article button:hover,
 button[type="submit"]:hover {
-  background: #f01c47;
-  box-shadow: 0 6px 32px #dc143c80;
+  background: color-mix(in srgb, var(--red), white 12%);
+  box-shadow: 0 6px 32px color-mix(in srgb, var(--red) 50%, transparent);
 }
 .switcher {
   font-size: 14px;
@@ -433,9 +433,9 @@ dialog::backdrop {
   pointer-events: none;
   width: 48px;
   height: 48px;
-  border: 2px solid #ff5271;
+  border: 2px solid color-mix(in srgb, var(--red), white 40%);
   border-radius: 50%;
-  background: #dc143c33;
+  background: color-mix(in srgb, var(--red) 20%, transparent);
   animation: ripple 0.45s forwards;
 }
 .spin {
@@ -767,7 +767,7 @@ dialog::backdrop {
   scroll-snap-type: x proximity;
   padding: 10px 3px 18px;
   scrollbar-width: thin;
-  scrollbar-color: #dc143c55 transparent;
+  scrollbar-color: color-mix(in srgb, var(--red) 33%, transparent) transparent;
 }
 .rail button {
   flex: 0 0 clamp(155px, 16vw, 280px);
@@ -800,7 +800,13 @@ dialog::backdrop {
   width: min(92vw, 620px);
   max-width: none;
   max-height: 90svh;
-  background: linear-gradient(145deg, #4f0d215c, #15141bd4), var(--glass);
+  background:
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--red) 20%, transparent),
+      #15141bd4
+    ),
+    var(--glass);
 }
 .sheet h2 {
   font-size: 32px;
@@ -885,7 +891,7 @@ details {
 .panel .mount input[type="checkbox"] {
   width: 18px;
   height: 18px;
-  accent-color: crimson;
+  accent-color: var(--red);
 }
 .sheet input {
   background: #ffffff20;
@@ -958,5 +964,226 @@ details {
   margin: 0;
 }
 .live-session {
-  border-left: 3px solid crimson;
+  border-left: 3px solid var(--red);
+}
+.prefs,
+.guidance,
+.transport,
+.loginAvatar {
+  accent-color: var(--red);
+}
+.prefs {
+  background:
+    linear-gradient(
+      140deg,
+      color-mix(in srgb, var(--red) 20%, #121219),
+      #101017e8
+    ),
+    var(--glass);
+  max-height: 90dvh;
+}
+.prefs h3 {
+  margin: 20px 0 8px;
+  font-size: 16px;
+}
+.choices,
+.checks,
+.loginAvatar,
+.prefs label,
+.transport > div,
+.panel .clearPin {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.choices button,
+.choices input {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 50%;
+  overflow: hidden;
+}
+.choices [aria-pressed="true"] {
+  background: var(--red);
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+.prefs input[type="checkbox"],
+.panel .clearPin input {
+  width: 19px;
+  min-height: 19px;
+  padding: 0;
+  margin: 0;
+}
+.prefs label {
+  min-height: 38px;
+  cursor: pointer;
+}
+.checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+}
+.guidance fieldset {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+  border: var(--border);
+  border-radius: 16px;
+}
+.guidance label {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+.guidance input {
+  min-width: 0;
+  width: 100%;
+}
+.theater {
+  background: #050509;
+  position: relative;
+  border-radius: 22px;
+  overflow: hidden;
+  margin-bottom: 22px;
+  display: flex;
+  flex-direction: column;
+}
+.theater video {
+  display: block;
+  border-radius: 0;
+  cursor: pointer;
+  object-fit: contain;
+  min-height: 0;
+}
+.theater:fullscreen video {
+  max-height: none;
+  flex: 1;
+}
+.transport {
+  background:
+    linear-gradient(
+      115deg,
+      color-mix(in srgb, var(--red) 16%, transparent),
+      transparent
+    ),
+    var(--glass);
+  padding: 0 18px 16px;
+  position: relative;
+}
+.transport .skip {
+  position: absolute;
+  right: 18px;
+  bottom: calc(100% + 14px);
+}
+.transport input[type="range"] {
+  margin: 0;
+  min-height: 32px;
+  background: none;
+  border: 0;
+  backdrop-filter: none;
+  padding: 0;
+}
+.transport > input {
+  width: 100%;
+}
+.transport div input {
+  width: 90px;
+}
+.transport button,
+.transport select {
+  padding: 0 13px;
+  gap: 4px;
+}
+.transport time {
+  font-variant-numeric: tabular-nums;
+  margin-right: auto;
+}
+.tv {
+  font-size: 19px;
+}
+.tv :focus {
+  outline: 4px solid white;
+  outline-offset: 2px;
+  box-shadow: 0 0 26px var(--red);
+}
+.tv :is(button, select, summary) {
+  min-height: 48px;
+  font-size: 18px;
+}
+.tv .grid button:focus {
+  outline-offset: -3px;
+  border-radius: 15px;
+}
+.tv .rail {
+  padding-block: 10px;
+}
+.tv .rail > button {
+  min-width: 215px;
+}
+.tv .heading {
+  font-size: 32px;
+}
+@media (max-width: 720px) {
+  .transport {
+    padding: 0 10px 12px;
+  }
+  .transport > div {
+    gap: 5px;
+    justify-content: space-between;
+  }
+  .transport div input {
+    width: 72px;
+  }
+  .transport button,
+  .transport select {
+    padding: 0 9px;
+    min-height: 38px;
+  }
+  .transport time {
+    width: 100%;
+    order: -1;
+    text-align: center;
+    font-size: 13px;
+  }
+  .transport svg {
+    width: 17px;
+  }
+  header .tools {
+    margin-left: auto;
+  }
+}
+nav button[aria-pressed="true"],
+.primary,
+article button,
+button[type="submit"],
+.upload,
+.choices [aria-pressed="true"] {
+  color: var(--ink, white);
+}
+.profiles button {
+  color: color-mix(in srgb, var(--red) 28%, white);
+}
+.theater:fullscreen {
+  border-radius: 0;
+}
+.tv button:focus-visible {
+  transform: scale(1.03);
+}
+.tv .transport:focus-within {
+  background-color: var(--glass);
+}
+@media (max-width: 500px) {
+  .tv .tools {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .tv .rail > button {
+    min-width: 155px;
+  }
+  .tv .hero {
+    margin-top: 0;
+    min-height: 370px;
+  }
 }

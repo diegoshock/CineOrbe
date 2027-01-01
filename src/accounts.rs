@@ -16,6 +16,7 @@ static FAILURES: LazyLock<Mutex<HashMap<i64, Vec<Instant>>>> = LazyLock::new(Def
 pub struct User {
     pub id: i64,
     pub folder: String,
+    pub limit: Option<i64>,
 }
 impl User {
     pub fn admin(&self) -> Result<(), Error> {
@@ -31,6 +32,9 @@ impl User {
 }
 pub fn init(db: &Connection) {
     db.execute_batch("CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY,hash TEXT NOT NULL,folder TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS family(id INTEGER PRIMARY KEY, age INTEGER, pin TEXT);
+ CREATE TABLE IF NOT EXISTS preferences(id INTEGER PRIMARY KEY,avatar INTEGER NOT NULL,options TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS guidance(id TEXT PRIMARY KEY,age INTEGER,markers TEXT);
  CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,id INTEGER NOT NULL,expires INTEGER NOT NULL);
  DELETE FROM sessions WHERE expires<=unixepoch();").unwrap()
 }
@@ -48,7 +52,7 @@ fn digest(raw: &str) -> String {
     format!("{:x}", Sha256::digest(raw))
 }
 fn user(headers: &HeaderMap) -> Result<Option<User>, Error> {
-    db()?.query_row("SELECT id,folder FROM sessions JOIN accounts USING(id) WHERE token=? AND expires>unixepoch()",[token(headers)],|r|Ok(User{id:r.get(0)?,folder:r.get(1)?})).optional().map_err(|_|FAIL)
+    db()?.query_row("SELECT id,folder,age FROM sessions JOIN accounts USING(id) LEFT JOIN family USING(id) WHERE token=? AND expires>unixepoch()",[token(headers)],|r|Ok(User{id:r.get(0)?,folder:r.get(1)?,limit:r.get(2)?})).optional().map_err(|_|FAIL)
 }
 pub async fn protect(mut req: Request, next: axum::middleware::Next) -> Result<Response, Error> {
     let u = user(req.headers())?.ok_or(DENIED)?;
@@ -58,10 +62,10 @@ pub async fn protect(mut req: Request, next: axum::middleware::Next) -> Result<R
 pub async fn state(headers: HeaderMap) -> Result<Json<Value>, Error> {
     let db = db()?;
     let current = user(&headers)?.map(|u| u.id);
-    let mut q=db.prepare("SELECT p.id,p.name,a.folder FROM profiles p LEFT JOIN accounts a USING(id) ORDER BY p.id").map_err(|_|FAIL)?;
+    let mut q=db.prepare("SELECT p.id,p.name,a.folder,f.age,f.pin IS NOT NULL,coalesce(pref.avatar,0) FROM profiles p LEFT JOIN accounts a USING(id) LEFT JOIN family f USING(id) LEFT JOIN preferences pref USING(id) ORDER BY p.id").map_err(|_|FAIL)?;
     let profiles=q.query_map([],|r|{
  let folder=r.get::<_,Option<String>>(2)?;
- Ok(json!({"id":r.get::<_,i64>(0)?,"name":r.get::<_,String>(1)?,"enabled":folder.is_some(),"folder":if current==Some(1){folder}else{None}}))
+ Ok(json!({"id":r.get::<_,i64>(0)?,"name":r.get::<_,String>(1)?,"avatar":r.get::<_,i64>(5)?,"pin":r.get::<_,bool>(4)?,"limit":if current==Some(1){r.get::<_,Option<i64>>(3)?}else{None},"enabled":folder.is_some(),"folder":if current==Some(1){folder}else{None}}))
  }).map_err(|_|FAIL)?.collect::<Result<Vec<_>,_>>().map_err(|_|FAIL)?;
     Ok(Json(
         json!({"current":current,"keyRequired":env::var("CINEORBE_ENGINE").as_deref()==Ok("1"),"setup":profiles[0]["enabled"]==false,"profiles":profiles}),
@@ -93,7 +97,12 @@ fn name(data: &Value) -> Result<&str, Error> {
     }
     Ok(s)
 }
-fn issue(headers: &HeaderMap, id: i64, expected: &str) -> Result<Response, Error> {
+fn issue(
+    headers: &HeaderMap,
+    id: i64,
+    expected: &str,
+    pin: Option<&str>,
+) -> Result<Response, Error> {
     let mut b = [0u8; 32];
     OsRng.fill_bytes(&mut b);
     let raw = digest(&format!("{b:?}"));
@@ -103,7 +112,7 @@ fn issue(headers: &HeaderMap, id: i64, expected: &str) -> Result<Response, Error
         [token(headers)],
     )
     .map_err(|_| FAIL)?;
-    if db.execute("INSERT INTO sessions SELECT ?,id,unixepoch()+43200 FROM accounts WHERE id=? AND hash=?",params![digest(&raw),id,expected]).map_err(|_|FAIL)?!=1{return Err(DENIED)}
+    if db.execute("INSERT INTO sessions SELECT ?,id,unixepoch()+43200 FROM accounts LEFT JOIN family USING(id) WHERE id=? AND hash=? AND pin IS ?",params![digest(&raw),id,expected,pin]).map_err(|_|FAIL)?!=1{return Err(DENIED)}
     let secure = if env::var("CINEORBE_SECURE").as_deref() == Ok("1") {
         "; Secure"
     } else {
@@ -137,13 +146,18 @@ pub async fn setup(headers: HeaderMap, Json(data): Json<Value>) -> Result<Respon
     if env::var("CINEORBE_ENGINE").as_deref() == Ok("1") {
         let _ = std::fs::remove_file("data/setup-key");
     }
-    issue(&headers, 1, &pass)
+    issue(&headers, 1, &pass, None)
 }
 pub async fn login(headers: HeaderMap, Json(data): Json<Value>) -> Result<Response, Error> {
     let id = data["id"].as_i64().ok_or(BAD)?;
     let secret = field(&data, "password")?.to_owned();
-    let expected: String = db()?
-        .query_row("SELECT hash FROM accounts WHERE id=?", [id], |r| r.get(0))
+    let code = data["pin"].as_str().unwrap_or("").to_string();
+    let (expected, pin): (String, Option<String>) = db()?
+        .query_row(
+            "SELECT hash,pin FROM accounts LEFT JOIN family USING(id) WHERE id=?",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
         .map_err(|_| DENIED)?;
     let permit = HASHERS.try_acquire().map_err(|_| BUSY)?;
     {
@@ -163,12 +177,20 @@ pub async fn login(headers: HeaderMap, Json(data): Json<Value>) -> Result<Respon
                 &PasswordHash::new(&expected).map_err(|_| FAIL)?,
             )
             .map_err(|_| DENIED)?;
-        Ok::<_, Error>(expected)
+        if let Some(encoded) = &pin {
+            Argon2::default()
+                .verify_password(
+                    format!("cineorbe-pin:{code}").as_bytes(),
+                    &PasswordHash::new(encoded).map_err(|_| FAIL)?,
+                )
+                .map_err(|_| DENIED)?;
+        }
+        Ok::<_, Error>((expected, pin))
     })
     .await
     .map_err(|_| FAIL)??;
     FAILURES.lock().unwrap().remove(&id);
-    issue(&headers, id, &verified)
+    issue(&headers, id, &verified.0, verified.1.as_deref())
 }
 pub async fn logout(headers: HeaderMap, Json(_): Json<Value>) -> Result<(), Error> {
     db()?
@@ -190,6 +212,16 @@ pub async fn manage(
         return Err(BAD);
     }
     let name = name(&data)?;
+    let limit = age(&data["limit"])?;
+    let code = data["pin"].as_str().unwrap_or("");
+    let pin = if code.is_empty() {
+        None
+    } else {
+        if !(4..=8).contains(&code.len()) || !code.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(BAD);
+        }
+        Some(hash(&format!("cineorbe-pin:{code}")).await?)
+    };
     let pass = field(&data, "password")?;
     let encoded = if pass.is_empty() && id != 0 {
         None
@@ -228,6 +260,8 @@ pub async fn manage(
     {
         return Err(BAD);
     }
+    tx.execute("INSERT INTO family VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET age=CASE WHEN ? THEN excluded.age ELSE family.age END,pin=CASE WHEN ? THEN NULL ELSE coalesce(excluded.pin,family.pin) END",
+        params![id,limit,pin,data.get("limit").is_some(),data["clearPin"]==true]).map_err(|_|FAIL)?;
     tx.execute("DELETE FROM sessions WHERE id=?", [id])
         .map_err(|_| FAIL)?;
     tx.commit().map_err(|_| FAIL)?;
@@ -247,4 +281,49 @@ pub fn folders() -> Vec<String> {
 pub async fn stats(Extension(u): Extension<User>) -> Result<Json<Value>, Error> {
     u.admin()?;
     catalog::stats()
+}
+
+pub fn age(input: &Value) -> Result<Option<i64>, Error> {
+    if input.is_null() {
+        return Ok(None);
+    }
+    input
+        .as_i64()
+        .filter(|n| (0..=18).contains(n))
+        .map(Some)
+        .ok_or(BAD)
+}
+pub async fn settings(Extension(u): Extension<User>) -> Result<Json<Value>, Error> {
+    let raw: Option<String> = db()?
+        .query_row("SELECT options FROM preferences WHERE id=?", [u.id], |r| {
+            r.get(0)
+        })
+        .optional()
+        .map_err(|_| FAIL)?;
+    Ok(Json(
+        raw.and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or(json!({})),
+    ))
+}
+pub async fn save_settings(
+    Extension(u): Extension<User>,
+    Json(data): Json<Value>,
+) -> Result<(), Error> {
+    let avatar = data["avatar"].as_u64().filter(|v| *v < 8).ok_or(BAD)?;
+    let color = field(&data, "color")?;
+    if color.len() != 7
+        || !color.starts_with('#')
+        || !color[1..].bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err(BAD);
+    }
+    let options = json!({"avatar":avatar,"color":color,"tv":data["tv"]==true,"autoplay":data["autoplay"]!=false,
+    "hidden":(["hero","continue","recent","recommend","trends","premieres"].into_iter().filter(|k|data["hidden"].as_array().is_some_and(|a|a.iter().any(|v|v==*k))).collect::<Vec<_>>())});
+    db()?
+        .execute(
+            "INSERT OR REPLACE INTO preferences VALUES(?,?,?)",
+            params![u.id, avatar, options.to_string()],
+        )
+        .map_err(|_| FAIL)?;
+    Ok(())
 }

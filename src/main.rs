@@ -75,8 +75,8 @@ fn files() -> Vec<(String, PathBuf)> {
 fn find(u: &User, id: &str) -> Result<PathBuf, Error> {
     let path: String = db()?
         .query_row(
-            "SELECT path FROM catalog JOIN libraries USING(root) WHERE id=? AND kind != 'disabled'",
-            [id],
+            "SELECT path FROM catalog JOIN libraries USING(root) LEFT JOIN guidance USING(id) WHERE id=?1 AND kind != 'disabled' AND (?2 IS NULL OR age<=?2)",
+            rusqlite::params![id,u.limit],
             |r| r.get(0),
         )
         .optional()
@@ -301,6 +301,10 @@ COMMIT;",
     tokio::spawn(catalog::run());
     tokio::spawn(engine::maintain());
     let mut app = Router::new()
+        .route(
+            "/api/preferences",
+            get(accounts::settings).post(accounts::save_settings),
+        )
         .route("/api/libraries", post(catalog::configure))
         .route("/api/items/{id}", post(catalog::item))
         .route("/api/favorites/{id}", post(catalog::favorite))

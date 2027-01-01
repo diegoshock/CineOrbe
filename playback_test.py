@@ -45,6 +45,9 @@ def test():
         Path(name).symlink_to(root / name)
     Path("media").mkdir()
     Path("media/Demo.es.srt").write_text("1\n00:00:00,200 --> 00:00:02,900\nEjemplo\n")
+    Path("chapters.txt").write_text(
+        ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=3000\ntitle=Intro\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=6000\nEND=8000\ntitle=Credits\n"
+    )
     subprocess.run(
         [
             "ffmpeg",
@@ -60,6 +63,10 @@ def test():
             "anullsrc",
             "-i",
             "media/Demo.es.srt",
+            "-i",
+            "chapters.txt",
+            "-map_chapters",
+            "3",
             "-map",
             "0:v",
             "-map",
@@ -115,6 +122,7 @@ def test():
         wait(lambda: request("/api/admin")["ready"] == 1)
         item = request("/api/library")[0]["id"]
         tracks = request("/api/tracks/" + item)
+        assert tracks["markers"] == {"intro": [0, 3], "credits": [6, 8]}
         assert (
             tracks["copy"] and len(tracks["audio"]) == 2 and "spa" in tracks["audio"][1]
         )

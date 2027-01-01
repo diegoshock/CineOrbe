@@ -113,7 +113,7 @@ fn sidecars(p: &std::path::Path) -> Vec<PathBuf> {
     files.sort();
     files
 }
-async fn probe(p: &std::path::Path) -> Result<Vec<Value>, Error> {
+async fn probe(p: &std::path::Path) -> Result<(Vec<Value>, Value), Error> {
     let output = tokio::time::timeout(
         Duration::from_secs(20),
         Command::new("ffprobe")
@@ -122,7 +122,7 @@ async fn probe(p: &std::path::Path) -> Result<Vec<Value>, Error> {
                 "-v",
                 "error",
                 "-show_entries",
-                "stream=index,codec_type,codec_name,pix_fmt,height:stream_tags=language,title",
+                "stream=index,codec_type,codec_name,pix_fmt,height:stream_tags=language,title:chapter=start_time,end_time:chapter_tags=title",
                 "-of",
                 "json",
             ])
@@ -133,10 +133,35 @@ async fn probe(p: &std::path::Path) -> Result<Vec<Value>, Error> {
     .map_err(|_| FAIL)?
     .map_err(|_| FAIL)?;
     let mut data: Value = serde_json::from_slice(&output.stdout).map_err(|_| FAIL)?;
-    data["streams"]
-        .as_array_mut()
-        .map(std::mem::take)
-        .ok_or(FAIL)
+    let mut markers = json!({});
+    for chapter in data["chapters"].as_array().into_iter().flatten() {
+        let key = match chapter["tags"]["title"]
+            .as_str()
+            .unwrap_or("")
+            .trim()
+            .to_lowercase()
+            .as_str()
+        {
+            "intro" | "opening" | "introducción" | "apertura" => "intro",
+            "credits" | "end credits" | "créditos" | "créditos finales" | "ending" => "credits",
+            _ => continue,
+        };
+        let point = |name: &str| chapter[name].as_str()?.parse::<f64>().ok();
+        if let (Some(start), Some(end)) = (point("start_time"), point("end_time"))
+            && start >= 0.
+            && end > start
+            && end.is_finite()
+        {
+            markers[key] = json!([start, end]);
+        }
+    }
+    Ok((
+        data["streams"]
+            .as_array_mut()
+            .map(std::mem::take)
+            .ok_or(FAIL)?,
+        markers,
+    ))
 }
 fn text_stream(v: &Value) -> bool {
     v["codec_type"] == "subtitle"
@@ -150,7 +175,7 @@ pub async fn tracks(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, Error> {
     let p = find(&u, &id)?;
-    let streams = probe(&p).await?;
+    let (streams, markers) = probe(&p).await?;
     let mut subtitles = vec![];
     for (n, file) in sidecars(&p).iter().enumerate() {
         subtitles.push(
@@ -161,7 +186,7 @@ pub async fn tracks(
         subtitles.push(json!({"key":format!("s{}",v["index"]),"label":format!("{} · {}",v["tags"]["language"].as_str().unwrap_or("Integrado"),v["tags"]["title"].as_str().unwrap_or(v["codec_name"].as_str().unwrap_or("Texto")))}))
     }
     Ok(Json(
-        json!({"subtitles":subtitles,"audio":streams.iter().filter(|s|s["codec_type"]=="audio").map(|s|format!("{} · {}",s["tags"]["language"].as_str().unwrap_or("Audio"),s["codec_name"].as_str().unwrap_or(""))).collect::<Vec<_>>(),"copy":streams.iter().find(|v|v["codec_type"]=="video").is_some_and(copyable)}),
+        json!({"markers":markers,"subtitles":subtitles,"audio":streams.iter().filter(|s|s["codec_type"]=="audio").map(|s|format!("{} · {}",s["tags"]["language"].as_str().unwrap_or("Audio"),s["codec_name"].as_str().unwrap_or(""))).collect::<Vec<_>>(),"copy":streams.iter().find(|v|v["codec_type"]=="video").is_some_and(copyable)}),
     ))
 }
 fn copyable(v: &Value) -> bool {
@@ -209,6 +234,7 @@ pub async fn subtitle(
             .map_err(|_| BAD)?;
         if !probe(&p)
             .await?
+            .0
             .iter()
             .any(|s| s["index"] == index && text_stream(s))
         {
@@ -282,7 +308,7 @@ pub async fn convert(
     let permit = JOB
         .try_acquire()
         .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
-    let streams = probe(&p).await?;
+    let (streams, _) = probe(&p).await?;
     let video = streams
         .iter()
         .find(|v| v["codec_type"] == "video")
