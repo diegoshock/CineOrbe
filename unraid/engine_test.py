@@ -9,7 +9,7 @@ import tempfile
 import time
 from playwright.sync_api import sync_playwright
 
-IMAGE = os.getenv("TEST_IMAGE", "cineorbe:engine-0.8")
+IMAGE = os.getenv("TEST_IMAGE", "cineorbe:engine-0.9")
 FIRST_IMAGE = os.getenv("UPGRADE_FROM", IMAGE)
 
 
@@ -98,12 +98,22 @@ def test(root, browser):
                     assert any(b["name"].startswith("previa-") for b in dashboard["backups"])
                     assert dashboard["scan"]==1200 and len(dashboard["devices"])==1
                     assert film["favorite"] and film["library"]=="Cine" and film["time"]==2
+                    assert film["meta"]["saga"]=="Horizontes"
+                    assert api.get(url+"/api/art/"+film["id"]+"/poster").body()==poster
+                    print("Custom poster and metadata restored",flush=True)
                     print("Restore and pre-restore snapshot verified in third container",flush=True)
                 else:
                     assert film["favorite"] and film["time"]==2 and film["library"]=="Cine"
                     ops=url+"/api/operations"
                     assert api.post(ops,data={"action":"schedule","scan":1200,"hours":12}).ok
+                    poster=api.get(url+"/api/preview/"+film["id"]+"/1").body()
+                    art=url+"/api/art/"+film["id"]+"/poster"
+                    edits=url+"/api/items/"+film["id"]
+                    assert api.post(art,data=poster).ok
+                    assert api.post(edits,data={"edits":{"saga":"Horizontes"}}).ok
                     assert api.post(ops,data={"action":"backup"}).ok
+                    assert api.post(art,data=b"").ok
+                    assert api.post(edits,data={"edits":{}}).ok
                     state=api.get(ops).json()
                     assert len(state["metrics"]["disks"])==2
                     assert api.post(ops,data={"action":"schedule","scan":900,"hours":0}).ok

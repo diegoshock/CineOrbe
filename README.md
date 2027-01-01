@@ -6,9 +6,9 @@ Servidor multimedia doméstico con interfaz web en español. Una imagen contiene
 
 ## Unraid desde GitHub Container Registry
 
-La plantilla usa `ghcr.io/diegoshock/cineorbe:engine-0.8` para amd64. Si el paquete es privado, su propietario puede habilitar el acceso público en GitHub Packages. Una plantilla pública por sí sola no concede acceso al paquete.
+La plantilla usa `ghcr.io/diegoshock/cineorbe:engine-0.9` para amd64. Si el paquete es privado, su propietario puede habilitar el acceso público en GitHub Packages. Una plantilla pública por sí sola no concede acceso al paquete.
 
-Para actualizar una instalación 0.2 a 0.7, detén Cineorbe y haz una copia de seguridad de /config. En **Docker → Cineorbe → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-0.8` y pulsa **Apply**. Conserva el puerto 18473 y los cuatro montajes. Descargar otra vez el XML por sí solo no cambia la imagen del contenedor existente.
+Para actualizar una instalación 0.2 a 0.8, detén Cineorbe y haz una copia de seguridad de /config. En **Docker → Cineorbe → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-0.9` y pulsa **Apply**. Conserva el puerto 18473 y los cuatro montajes. Descargar otra vez el XML por sí solo no cambia la imagen del contenedor existente.
 
 En la terminal de Unraid, descarga el instalador de la plantilla y confirma las tres rutas. Pulsa Intro para aceptar cada sugerencia o escribe la ruta real del NAS.
 
@@ -42,7 +42,7 @@ La imagen usa UID 99 y GID 100. Si los directorios ya existen, comprueba sus per
 ## Construcción opcional para desarrollo
 
 ```sh
-docker build -t cineorbe:engine-0.8 'https://github.com/diegoshock/CineOrbe.git#docker-engine'
+docker build -t cineorbe:engine-0.9 'https://github.com/diegoshock/CineOrbe.git#docker-engine'
 ```
 
 La etiqueta local sirve para el script de pruebas y para `unraid/run.sh`. La plantilla XML descarga la imagen de GHCR directamente.
@@ -59,7 +59,7 @@ docker run -d --name Cineorbe --restart unless-stopped --init \
   -v /srv/cineorbe/cache:/cache \
   -v /srv/movies:/media/Peliculas:ro \
   -v /srv/tv:/media/Series:ro \
-  cineorbe:engine-0.8
+  cineorbe:engine-0.9
 ```
 
 El primer inicio también requiere la clave de /config/setup-key. No expongas el puerto directamente a Internet. Usa una VPN o un proxy con TLS. Para cookies exclusivas de HTTPS define CINEORBE_SECURE=1. Las sesiones duran 12 horas. La cuenta administradora puede crear usuarios, asignar una biblioteca o todas y cambiar contraseñas. Editar una cuenta revoca sus sesiones. El acceso por carpeta se combina con el límite de edad opcional.
@@ -86,6 +86,15 @@ Cada carpeta inmediata bajo /media es una biblioteca. En el engranaje de adminis
 - MP4, MKV, WebM, MOV, AVI y M4V. Usa nombres S01E02 o 1x02. Para cada episodio se admite un NFO y un WebVTT del mismo nombre. También se leen movie.nfo, tvshow.nfo y JPEG con sufijos -poster y -fanart.
 - El inventario se actualiza al inicio y cada 900 segundos por defecto. SCAN_INTERVAL admite de 30 a 86400 segundos. **Analizar ahora** solicita un inventario adicional. **Actualizar fichas** vuelve a generar los metadatos. No se siguen enlaces simbólicos. Los archivos inaccesibles pueden desaparecer del inventario hasta el siguiente análisis.
 - TMDB_TOKEN es opcional. Si lo configuras, el servidor puede enviar títulos de las bibliotecas a TMDB para completar fichas y arte. Se omite el modo Personal. Configura el tipo antes de activar el token si tienes vídeos privados. Sin token se usan los archivos locales y fotogramas. Este producto utiliza la API de TMDB pero no está respaldado ni certificado por TMDB.
+## Fichas y arte en Engine 0.9
+
+Como administrador, abre una película o serie y selecciona **Editar ficha e imágenes**. Las correcciones pertenecen al archivo seleccionado y son comunes a todos los perfiles con acceso. Se conservan tras actualizar las fichas. Si cambias la ruta del archivo, puede recibir otro identificador.
+
+- **Identificar en TMDB** consulta hasta ocho resultados por título con el idioma de la biblioteca. Necesita TMDB_TOKEN. Pulsa una coincidencia para guardar el ID e iniciar el análisis. En series, se aplica al episodio seleccionado. El servidor no envía el token al navegador.
+- **Correcciones locales** permite fijar el título, año, saga, sinopsis y tráiler sin token. Vacía el campo y guarda para recuperar su valor automático. El tráiler admite un enlace o identificador de YouTube y se abre en una pestaña externa.
+- **Imágenes** acepta JPEG, PNG y WebP de hasta 24 MB. El navegador ajusta el tamaño y convierte las carátulas y fondos a JPEG y los logotipos a PNG. Cada imagen procesada admite hasta 2 MiB. Se guarda en SQLite y aumenta el tamaño de las copias. **Restaurar** elimina la personalización y vuelve al arte automático.
+- **Sagas** aparece en Inicio si al menos dos películas visibles comparten saga. Se obtiene del NFO, TMDB o la corrección manual. Pulsa una saga para filtrar el catálogo. La fila se puede ocultar en **Personalizar**.
+
 ## Reproductor y navegación en Engine 0.8
 
 En móvil, desliza la barra inferior para ver las seis pestañas. El botón circular abre el buscador global. El borde esmerilado acompaña al color de tu perfil y las transiciones respetan el ajuste de movimiento reducido del dispositivo.
@@ -116,7 +125,7 @@ Abre **Administración → Tu servidor** con la cuenta administradora. El panel 
 
 ### Copias y restauración
 
-**Crear copia ahora** genera una instantánea de SQLite en `/config/backups` y comprueba su integridad. Con los montajes predeterminados, la carpeta en Unraid es `/mnt/cache/appdata/cineorbe/config/backups`. Conserva fuera del NAS una segunda copia de los archivos .db terminados y protege su acceso. Contienen datos de cuentas, verificadores de contraseñas y PIN, historial, catálogo, preferencias, clasificación y permisos. Se excluyen las sesiones, las imágenes, los medios, las conversiones y los ajustes de Docker. Para regenerar el arte usa **Actualizar fichas**. Las copias automáticas rotan al superar siete. Se preserva cualquier copia pendiente de restaurar. Las manuales y previas a una restauración se conservan hasta su retirada manual.
+**Crear copia ahora** genera una instantánea de SQLite en `/config/backups` y comprueba su integridad. Con los montajes predeterminados, la carpeta en Unraid es `/mnt/cache/appdata/cineorbe/config/backups`. Conserva fuera del NAS una segunda copia de los archivos .db terminados y protege su acceso. Contienen datos de cuentas, verificadores de contraseñas y PIN, historial, catálogo, preferencias, clasificación y permisos. Se incluyen las correcciones y las imágenes subidas por el administrador. Se excluyen las sesiones, las imágenes automáticas, los medios, las conversiones y los ajustes de Docker. Para regenerar el arte usa **Actualizar fichas**. Las copias automáticas rotan al superar siete. Se preserva cualquier copia pendiente de restaurar. Las manuales y previas a una restauración se conservan hasta su retirada manual.
 
 1. En **Copias y restauración**, comprueba la fecha, el espacio libre y el nombre de la copia. Usa solo archivos de confianza creados por la misma versión de Cineorbe. Para recuperar un archivo externo, colócalo en la carpeta anterior con su nombre original y permisos de lectura para el UID 99.
 2. Pulsa **Restaurar** y confirma. Puedes cancelar antes del reinicio. Se recuperarán también las credenciales y políticas de acceso de la fecha elegida.
@@ -125,7 +134,7 @@ Abre **Administración → Tu servidor** con la cuenta administradora. El panel 
 
 ## Perfiles y reproductor
 
-Pulsa el icono de avatar de la cabecera para abrir **Personalizar**. Elige uno de ocho avatares, un acento predefinido o un color personalizado. Crimson sigue siendo el valor inicial. En Inicio puedes ocultar el destacado y cinco filas. Las bibliotecas permanecen visibles. Activa el modo TV para ampliar los controles y desplazarte con flechas y OK en navegadores compatibles. Escape cierra los diálogos o vuelve del reproductor. Guarda los cambios para sincronizarlos por perfil. La reproducción automática del capítulo siguiente se puede desactivar aquí.
+Pulsa el icono de avatar de la cabecera para abrir **Personalizar**. Elige uno de ocho avatares, un acento predefinido o un color personalizado. Crimson sigue siendo el valor inicial. En Inicio puedes ocultar el destacado y seis filas. Las bibliotecas permanecen visibles. Activa el modo TV para ampliar los controles y desplazarte con flechas y OK en navegadores compatibles. Escape cierra los diálogos o vuelve del reproductor. Guarda los cambios para sincronizarlos por perfil. La reproducción automática del capítulo siguiente se puede desactivar aquí.
 
 El reproductor incluye posición, pausa, saltos de diez segundos, volumen, velocidad y pantalla completa. También admite la tecla K para pausar o continuar. Para saltar la introducción o los créditos, Cineorbe consulta los capítulos del archivo al abrirlo. Se reconocen nombres como Intro, Opening, Introducción, Credits y Créditos finales. Si faltan, el administrador puede abrir **Edad y saltos de reproducción** en la ficha de la versión o junto a cada episodio e indicar los intervalos en segundos. Los intervalos manuales prevalecen sobre los capítulos. No hay detección por análisis del audio o las imágenes.
 
@@ -169,7 +178,7 @@ En **Administración → Bibliotecas**, abre una biblioteca o pulsa **Crear bibl
 Para añadir otra carpeta en Docker Manager, monta su ruta en modo de solo lectura dentro de /media con un nombre único. Por ejemplo, usa /mnt/user/MultiMedia/Musica como origen y /media/Musica como destino. El siguiente inventario detecta MP3, FLAC, Ogg, Opus, WAV y M4A. La música tiene reproducción directa y etiquetas básicas. Las bibliotecas de anime y documentales pueden mezclar películas y episodios.
 
 - El primer análisis actualiza las fichas de 0.2. En los siguientes, el servidor recorre las rutas y solo procesa los cambios detectados. Usa **Actualizar fichas** para forzar una nueva lectura. El intervalo se cuenta al terminar el inventario.
-- En cada biblioteca escribe el idioma y la región, por ejemplo `es-CL`. Con TMDB_TOKEN, el servidor busca por ID, título y año según los datos disponibles. Admite uniqueid de IMDb y TMDB en NFO y nombres con tt1234567 o tmdb-123. Las consultas se almacenan 24 horas. El arte local tiene prioridad. En **Créditos y archivo**, el administrador puede guardar `tt1234567` o `tmdb:123` y borrar el campo para restaurar la detección automática. En episodios usa el ID de la serie y corrige cada archivo por separado.
+- En cada biblioteca escribe el idioma y la región, por ejemplo `es-CL`. Con TMDB_TOKEN, el servidor busca por ID, título y año según los datos disponibles. Admite uniqueid de IMDb y TMDB en NFO y nombres con tt1234567 o tmdb-123. Las consultas del análisis se almacenan 24 horas. El arte local tiene prioridad. En **Créditos y archivo**, el administrador puede guardar `tt1234567` o `tmdb:123` y borrar el campo para restaurar la detección automática. En episodios usa el ID de la serie y corrige cada archivo por separado.
 - Las versiones se agrupan por ID o por título y año dentro de la biblioteca. Los posibles duplicados coinciden en tamaño y muestras de los primeros y últimos 64 KiB. Comprueba los archivos completos antes de tomar decisiones.
 - Las series admiten especiales S00, season.jpg, avance automático y avisos de huecos en la numeración hasta el último episodio disponible de cada temporada normal, con un límite de 2000. No se comprueban temporadas ausentes ni episodios posteriores al último archivo.
 - **Mi lista y colecciones** guarda listas por perfil. El filtro de colecciones incluye sagas. **Historial** resume completados, pendientes y favoritos. **Para ti** combina el historial y los favoritos del perfil. **Tendencias** cuenta perfiles distintos con actividad por archivo en siete días, incluido el marcado manual. **Estrenos recientes** utiliza el año actual y el anterior.
@@ -183,5 +192,5 @@ Para migrar desde la versión de perfiles, copia el contenido del antiguo data/ 
 ## Verificación para desarrollo
 
 - `python3 unraid/engine_test.py` comprueba la imagen local con tres contenedores sucesivos, almacenamiento temporal y una biblioteca de prueba. En el equipo de pruebas requiere Docker Engine, FFmpeg, Chromium y Playwright para Python.
-- Para ensayar una actualización con dos imágenes ya descargadas, usa `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-0.7 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-0.8 python3 unraid/engine_test.py`.
+- Para ensayar una actualización con dos imágenes ya descargadas, usa `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-0.8 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-0.9 python3 unraid/engine_test.py`.
 - Para probar el código fuera de la imagen, ejecuta `npm ci`, `npm run build`, `cargo build --locked`, `npm test`, `python3 playback_test.py`, `python3 metadata_test.py`, `python3 operations_test.py`, `python3 browser_test.py`, `python3 discovery_test.py` y `python3 series_test.py` desde la raíz. Se necesitan Node 24, Rust estable, un compilador C, Python 3, FFmpeg, FFprobe, curl y OpenSSL. Ejecuta las pruebas en serie porque comparten el puerto local 8080.
