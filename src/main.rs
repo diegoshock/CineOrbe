@@ -320,6 +320,7 @@ COMMIT;",
         .route("/api/library", get(library))
         .route("/api/progress/{id}", post(progress))
         .route("/api/convert/{id}/{audio}", post(engine::convert))
+        .route("/api/preview/{id}/{second}", get(engine::preview))
         .route("/api/tracks/{id}", get(engine::tracks))
         .route("/api/subtitles/{id}/{key}", get(engine::subtitle))
         .route("/api/live/{id}", post(engine::heartbeat))

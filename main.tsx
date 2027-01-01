@@ -15,6 +15,11 @@ import {
 } from "./experience";
 import { Access } from "./accounts";
 import {
+  House,
+  Film,
+  Tv,
+  History,
+  ListVideo,
   Play,
   Pause,
   Heart,
@@ -103,6 +108,7 @@ function Player({
   };
   const [tracks, setTracks] = useState<Tracks>();
   const [subtitle, caption] = useState(i.subs ? "local" : "");
+  const [advance, setAdvance] = useState(autoplay);
   const [setting, quality] = useState("auto");
   const [resolution, setResolution] = useState(0);
   const mode = url.includes("-auto/")
@@ -273,7 +279,7 @@ function Player({
           onEnded={() => {
             save();
             report(true);
-            if (next && autoplay) playNext();
+            if (next && advance) playNext();
           }}
           onError={async () => {
             if (i.meta?.music) {
@@ -313,6 +319,13 @@ function Player({
         </video>
         <Transport
           video={video}
+          previewId={i.meta?.music ? undefined : i.id}
+          upcoming={next && advance ? next.title : undefined}
+          cancel={() => setAdvance(false)}
+          playNext={() => {
+            save();
+            playNext();
+          }}
           markers={{ ...tracks?.markers, ...i.markers }}
           duration={i.meta?.seconds || 0}
         />
@@ -373,9 +386,14 @@ function Player({
                 <option value="copy">Direct Stream · conservar vídeo</option>
               )}
               <option value="0">HLS · resolución original</option>
-              {[1080, 720, 480].map((n) => (
+              {[
+                [1080, "5,5"],
+                [720, "2,8"],
+                [480, "1,2"],
+                [360, "0,7"],
+              ].map(([n, rate]) => (
                 <option key={n} value={n}>
-                  Hasta {n}p
+                  Hasta {n}p · {rate} Mb/s
                 </option>
               ))}
             </select>
@@ -405,6 +423,7 @@ function Player({
     </section>
   );
 }
+const icons = [House, Film, Tv, ListVideo, History, Heart];
 const tabs = [
   "Inicio",
   "Películas",
@@ -1192,6 +1211,12 @@ function Library({
 
   const [busy, spin] = useState(false);
   const populated = !!items?.length && !current;
+  useEffect(() => {
+    if (populated && window.matchMedia("(max-width: 760px)").matches)
+      document
+        .querySelector("header nav [aria-pressed=true]")
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [populated, tab]);
   const history = all
     .filter((i) => i.updated)
     .sort((a, b) => b.updated - a.updated);
@@ -1233,6 +1258,10 @@ function Library({
                   search(false);
                 }}
               >
+                {React.createElement(icons[n], {
+                  size: 20,
+                  "aria-hidden": true,
+                })}
                 {t}
               </button>
             ))}
@@ -1248,6 +1277,7 @@ function Library({
                   T(0);
                   resetFilters();
                   search(!searching);
+                  window.scrollTo(0, 0);
                 }}
               >
                 {searching ? <X /> : <Search />}
@@ -1290,20 +1320,22 @@ function Library({
       </header>
       {error ||
         (current ? (
-          <Player
-            autoplay={options.autoplay}
-            key={current.id}
-            next={next}
-            playNext={() => {
-              if (next) play(next);
-            }}
-            item={current}
-            profile={profile}
-            close={() => {
-              C(undefined);
-              setTimeout(refresh, 300);
-            }}
-          />
+          <div className="cinema">
+            <Player
+              autoplay={options.autoplay}
+              key={current.id}
+              next={next}
+              playNext={() => {
+                if (next) play(next);
+              }}
+              item={current}
+              profile={profile}
+              close={() => {
+                C(undefined);
+                setTimeout(refresh, 300);
+              }}
+            />
+          </div>
         ) : !items ? (
           "Cargando…"
         ) : !items.length ? (

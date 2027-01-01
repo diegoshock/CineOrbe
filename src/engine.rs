@@ -261,6 +261,7 @@ fn renditions(height: u64, adaptive: bool) -> Vec<(String, u64, u64)> {
             "index".into(),
             height,
             match height {
+                360 => 700,
                 480 => 1200,
                 720 => 2800,
                 1080 => 5500,
@@ -285,7 +286,7 @@ pub async fn convert(
     let p = find(&u, &id)?;
     let height = options["height"].as_u64().unwrap_or(0);
     let mode = options["mode"].as_str().unwrap_or("fixed");
-    if !matches!(mode, "fixed" | "copy" | "auto") || !matches!(height, 0 | 480 | 720 | 1080) {
+    if !matches!(mode, "fixed" | "copy" | "auto") || !matches!(height, 0 | 360 | 480 | 720 | 1080) {
         return Err(BAD);
     }
     let suffix = match mode {
@@ -551,7 +552,8 @@ pub async fn maintain() {
 }
 fn valid_track(track: &str) -> bool {
     let (audio, mode) = track.split_once('-').unwrap_or((track, "0"));
-    audio.parse::<u8>().is_ok() && matches!(mode, "0" | "480" | "720" | "1080" | "auto" | "copy")
+    audio.parse::<u8>().is_ok()
+        && matches!(mode, "0" | "360" | "480" | "720" | "1080" | "auto" | "copy")
 }
 pub fn valid_segment(track: &str, file: &str) -> bool {
     if !valid_track(track) {
@@ -574,4 +576,64 @@ pub fn valid_segment(track: &str, file: &str) -> bool {
                     .is_some_and(|n| n.parse::<u32>().is_ok())
         })
     })
+}
+
+static PREVIEWS: Semaphore = Semaphore::const_new(2);
+
+pub async fn preview(
+    Extension(u): Extension<User>,
+    Path((id, second)): Path<(String, u32)>,
+) -> Result<Response, Error> {
+    let file = find(&u, &id)?;
+    let _slot = PREVIEWS
+        .try_acquire()
+        .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+    let output = tokio::time::timeout(
+        Duration::from_secs(5),
+        Command::new("ffmpeg")
+            .kill_on_drop(true)
+            .args([
+                "-nostdin",
+                "-loglevel",
+                "error",
+                "-threads",
+                "1",
+                "-ss",
+                &second.to_string(),
+                "-i",
+            ])
+            .arg(file)
+            .args([
+                "-map",
+                "0:v:0",
+                "-frames:v",
+                "1",
+                "-filter_threads",
+                "1",
+                "-vf",
+                "scale=256:144:force_original_aspect_ratio=decrease",
+                "-threads",
+                "1",
+                "-c:v",
+                "mjpeg",
+                "-f",
+                "image2pipe",
+                "pipe:1",
+            ])
+            .output(),
+    )
+    .await
+    .map_err(|_| StatusCode::GATEWAY_TIMEOUT)?
+    .map_err(|_| FAIL)?;
+    if !output.status.success() || output.stdout.is_empty() {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok((
+        [
+            ("content-type", "image/jpeg"),
+            ("cache-control", "private, no-store"),
+        ],
+        output.stdout,
+    )
+        .into_response())
 }

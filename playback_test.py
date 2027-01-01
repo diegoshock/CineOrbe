@@ -142,8 +142,11 @@ def test():
             raise AssertionError("invalid track accepted")
         except HTTPError as err:
             assert err.code == 400
-        for mode in ["copy", "auto"]:
-            path = request("/api/convert/" + item + "/1", {"mode": mode})
+        for mode in ["copy", "auto", "fixed"]:
+            path = request(
+                "/api/convert/" + item + "/1",
+                {"mode": mode, "height": 360 if mode == "fixed" else 0},
+            )
             wait(lambda: not request("/api/admin")["busy"])
             manifest = request(path).decode()
             if mode == "auto":
@@ -175,7 +178,9 @@ def test():
                     and streams[1]["codec_name"] == "aac"
                 )
                 assert streams[0]["height"] == (
-                    540 if mode == "copy" else min(540, int(name[1:-5]))
+                    540
+                    if mode == "copy"
+                    else 360 if mode == "fixed" else min(540, int(name[1:-5]))
                 )
         print(
             "Direct Stream, adaptive HLS, alternate audio, subtitles, cleanup and sessions OK"

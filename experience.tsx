@@ -380,13 +380,46 @@ function clock(time: number) {
 }
 export function Transport({
   video,
+  previewId,
+  upcoming,
+  cancel,
+  playNext,
   markers,
   duration,
 }: {
+  previewId?: string;
+  upcoming?: string;
+  cancel: () => void;
+  playNext: () => void;
   video: React.RefObject<HTMLVideoElement | null>;
   markers: Markers;
   duration: number;
 }) {
+  const [idle, rest] = useState(false);
+  useEffect(() => {
+    let timer: number;
+    function wake() {
+      rest(false);
+      clearTimeout(timer);
+      timer = window.setTimeout(() => rest(true), 3200);
+    }
+    const events = [
+      "pointermove",
+      "pointerdown",
+      "keydown",
+      "fullscreenchange",
+      "focusin",
+    ];
+    events.forEach((k) => document.addEventListener(k, wake));
+    wake();
+    return () => {
+      clearTimeout(timer);
+      events.forEach((k) => document.removeEventListener(k, wake));
+    };
+  }, []);
+  const [hover, point] = useState<number>();
+  const [frame, showFrame] = useState<number>();
+  const [target, aim] = useState<number>();
   const [time, T] = useState(0),
     [length, L] = useState(0),
     [paused, P] = useState(true),
@@ -425,6 +458,9 @@ export function Transport({
         e.preventDefault();
         toggle();
       }
+      if (e.key === "MediaPlay")
+        v.play().catch(() => E("No se pudo iniciar el vídeo"));
+      if (e.key === "MediaPause") v.pause();
       if (e.key === "MediaFastForward") v.currentTime += 10;
       if (e.key === "MediaRewind")
         v.currentTime = Math.max(0, v.currentTime - 10);
@@ -458,13 +494,56 @@ export function Transport({
     E("");
     el.currentTime = Math.max(0, Math.min(n, max));
   };
+  const total = Math.max(length, duration, time);
+  const position = target ?? hover;
+  const second =
+    position == null
+      ? undefined
+      : Math.floor(Math.min(position, Math.max(0, total - 0.1)));
+  useEffect(() => {
+    showFrame(undefined);
+    if (second == null || !previewId) return;
+    const timer = setTimeout(() => showFrame(second), 200);
+    return () => clearTimeout(timer);
+  }, [second, previewId]);
+  const remaining = Math.ceil(total - time);
   const skip = (["intro", "credits"] as const).find((key) => {
     const range = markers[key];
     return range && time >= range[0] && time < range[1];
   });
   return (
-    <div className="transport">
-      {skip && (
+    <div className={idle && !paused ? "transport idle" : "transport"}>
+      {upcoming &&
+        remaining > 0 &&
+        remaining <= 10 &&
+        !skip &&
+        position == null && (
+          <aside className="upNext">
+            <button className="primary" onClick={playNext}>
+              En {remaining} s · {upcoming}
+            </button>
+            <button onClick={cancel}>Cancelar</button>
+          </aside>
+        )}
+      {position != null && total > 0 && (
+        <output
+          className="preview"
+          style={{
+            left: "clamp(80px," + (100 * position) / total + "%,100% - 80px)",
+          }}
+        >
+          {frame != null && frame === second && (
+            <img
+              key={frame}
+              alt=""
+              src={"/api/preview/" + previewId + "/" + frame}
+              onError={(e) => (e.currentTarget.hidden = true)}
+            />
+          )}
+          {clock(position)}
+        </output>
+      )}
+      {skip && position == null && (
         <button
           className="skip primary"
           onClick={() => seek(markers[skip]![1])}
@@ -478,8 +557,49 @@ export function Transport({
         min="0"
         max={Math.max(length, duration, time)}
         step="0.1"
-        value={time}
-        onChange={(e) => seek(+e.target.value)}
+        value={target ?? time}
+        onPointerMove={(e) => {
+          if (e.pointerType !== "mouse") return;
+          const rect = e.currentTarget.getBoundingClientRect();
+          point(
+            Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)) *
+              total,
+          );
+        }}
+        onPointerLeave={() => point(undefined)}
+        onPointerUp={() => point(undefined)}
+        onBlur={() => {
+          aim(undefined);
+          point(undefined);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+            e.preventDefault();
+            aim(
+              Math.min(
+                total,
+                Math.max(
+                  0,
+                  (target ?? time) + (e.key === "ArrowRight" ? 10 : -10),
+                ),
+              ),
+            );
+          } else if (
+            target != null &&
+            (e.key === "Enter" || e.key === "Escape")
+          ) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.key === "Enter") seek(target);
+            aim(undefined);
+            point(undefined);
+          }
+        }}
+        onChange={(e) => {
+          aim(undefined);
+          point(+e.target.value);
+          seek(+e.target.value);
+        }}
       />
       <div>
         <button
@@ -545,7 +665,7 @@ export function Transport({
             try {
               if (document.fullscreenElement) await document.exitFullscreen();
               else if (document.fullscreenEnabled)
-                await v().parentElement!.requestFullscreen();
+                await v().closest(".cinema")!.requestFullscreen();
               else (v() as any).webkitEnterFullscreen();
             } catch {
               E("Pantalla completa no disponible.");

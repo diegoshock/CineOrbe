@@ -76,7 +76,7 @@ def test(pw):
             if dest := os.getenv("CAPTURE_DIR"):
                 page.mouse.move(5, 5)
                 page.wait_for_timeout(750)
-                page.screenshot(path=Path(dest) / (name + "-07.png"))
+                page.screenshot(path=Path(dest) / (name + "-08.png"))
 
         assert api.post(
             url + "/api/setup", data={"name": "Principal", "password": password}
@@ -103,11 +103,20 @@ def test(pw):
         assert api.post(
             url + "/api/items/" + film["id"], data={"guidance": {"age": 7}}
         ).ok
+        hidden = next(
+            i for i in api.get(url + "/api/library").json() if i["title"] == "Órbita"
+        )
+        preview = url + "/api/preview/" + hidden["id"] + "/0"
+        assert api.get(preview).body().startswith(bytes.fromhex("ffd8"))
         page.reload()
         page.locator(".hero").wait_for()
         page.get_by_label("Pausar carrusel").click()
         expect(page.locator(".hero h1")).to_have_text("Cumbre")
         shot("inicio")
+        page.set_viewport_size({"width": 390, "height": 844})
+        shot("vidrio")
+        assert page.locator("nav").bounding_box()["y"] > 700
+        page.set_viewport_size({"width": 1360, "height": 890})
         page.get_by_label("Siguiente", exact=True).click()
         expect(page.locator(".hero h1")).to_have_text("Entre la niebla")
         page.get_by_label("Anterior", exact=True).click()
@@ -147,6 +156,7 @@ def test(pw):
         page.locator("input[name=password]").fill(password)
         page.get_by_text("Entrar", exact=True).click()
         page.get_by_label("Buscar", exact=True).click()
+        assert api.get(preview).status in (403, 404)
         box.fill("Luz Austral")
         expect(page.get_by_text("Sin resultados")).to_be_visible()
         expect(page.locator(".suggestions button")).to_have_count(0)
