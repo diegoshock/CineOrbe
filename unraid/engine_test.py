@@ -9,7 +9,7 @@ import tempfile
 import time
 from playwright.sync_api import sync_playwright
 
-IMAGE = os.getenv("TEST_IMAGE", "cineorbe:engine-1.6")
+IMAGE = os.getenv("TEST_IMAGE", "cineorbe:engine-1.7")
 FIRST_IMAGE = os.getenv("UPGRADE_FROM", IMAGE)
 
 
@@ -71,7 +71,7 @@ def test(root, browser):
                     assert api.post(url+"/api/setup",data={"key":"invalid","name":"Prueba","password":password}).status==403
                     page.locator('input[name=key]').fill(docker("exec",cid,"cat","/config/setup-key"))
                 page.locator("input[name=password]").fill(password)
-                page.locator(".signin button").click()
+                page.locator(".signin button[type=submit]").click()
                 page.get_by_label("Administración").wait_for()
                 wait_for(lambda: api.get(url+"/api/admin").json()["ready"]==8 and not api.get(url+"/api/admin").json()["scanning"])
                 items=api.get(url+"/api/library").json()
@@ -81,7 +81,7 @@ def test(root, browser):
                 assert api.post(url+"/api/upload/blocked.mp4",data="test").status==403
                 if not first:
                     diag=api.get(url+"/api/operations").json()
-                    assert diag["version"]=="1.6.0" and diag["readonly"]
+                    assert diag["version"]=="1.7.0" and diag["readonly"]
                     assert diag["inventory"]["files"]==8
                     tag=api.get(url+"/api/library").headers["etag"]
                     assert api.get(url+"/api/library",headers={"If-None-Match":tag}).status==304
