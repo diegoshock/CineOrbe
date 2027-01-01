@@ -1,3 +1,4 @@
+import { Filmography, Trailer } from "./discover";
 import { MusicLibrary, useMusic, CastButton } from "./music";
 import { Editor, Sagas, imageUrl } from "./editor";
 import {
@@ -270,7 +271,10 @@ function Player({
         ← Biblioteca
       </button>
       <h2>{i.title}</h2>
-      <div className="theater">
+      <div
+        className="theater"
+        style={{ "--still": "url(" + artwork(i) + ")" } as React.CSSProperties}
+      >
         <video
           ref={video}
           autoPlay
@@ -545,7 +549,7 @@ function Hero({
     >
       <div
         key={image}
-        className="scene"
+        className={paused ? "scene" : "scene moving"}
         style={{ backgroundImage: "url(" + image + ")" }}
       />
       <div
@@ -661,6 +665,21 @@ function versionKey(i: Item) {
 }
 function collections(i: Item) {
   return [
+    ...(!i.meta?.music && i.kind !== "personal"
+      ? [
+          ...(!i.updated && !i.time ? ["Descubre · Sin empezar"] : []),
+          ...(i.meta?.trailer ? ["Descubre · Con tráiler"] : []),
+          ...(i.favorite && !i.updated && !i.time
+            ? ["Descubre · Favoritos pendientes"]
+            : []),
+          ...(!series(i) &&
+          i.meta &&
+          i.meta.seconds > 0 &&
+          i.meta.seconds <= 5400
+            ? ["Descubre · Cine de hasta 90 minutos"]
+            : []),
+        ]
+      : []),
     ...i.lists.map((l) => "Lista · " + l),
     ...(i.meta?.saga ? ["Saga · " + i.meta.saga] : []),
   ];
@@ -950,17 +969,8 @@ function TitleSheet({
             >
               <Heart fill={item.favorite ? "var(--red)" : "none"} />
             </button>
-            {m?.trailer && (
-              <a
-                className="trailer"
-                target="_blank"
-                rel="noreferrer"
-                href={"https://www.youtube.com/watch?v=" + m.trailer}
-              >
-                Ver tráiler ↗
-              </a>
-            )}
           </div>
+          {m?.trailer && <Trailer key={item.id + m.trailer} id={m.trailer} />}
         </div>
         <Credits item={item} explore={explore} />
         <div className="sheetExtra">
@@ -1320,13 +1330,39 @@ function Library({
     () =>
       ranked(
         collapse(all),
-        collapse([...history, ...all.filter((i) => i.favorite && !i.updated)]),
+        collapse([
+          ...history.filter((i) => i.favorite),
+          ...all.filter((i) => i.favorite && !i.updated),
+          ...history,
+        ]),
         versionKey,
         true,
       ),
     [items],
   );
 
+  const affinity = React.useMemo(() => {
+    const seed =
+      all.find((i) => i.favorite && !i.meta?.music && i.kind !== "personal") ||
+      history.find((i) => !i.meta?.music && i.kind !== "personal");
+    if (!seed) return null;
+    const seen = new Set(
+      all.filter((i) => i.updated || i.time || i.favorite).map(versionKey),
+    );
+    const candidates = collapse(
+      all.filter(
+        (i) =>
+          !i.meta?.music && i.kind !== "personal" && !seen.has(versionKey(i)),
+      ),
+    );
+    return {
+      seed,
+      entries: ranked(candidates, [seed], versionKey, true).slice(0, 6),
+    };
+  }, [items]);
+  const split =
+    affinity?.entries.length &&
+    recommendations.some((i) => !affinity.entries.includes(i));
   const featured =
     !searching &&
     !collection &&
@@ -1469,6 +1505,15 @@ function Library({
                   <h2>{exact ? query : "Explora tu biblioteca"}</h2>
                 </div>
               )}
+              {searching &&
+                exact &&
+                (field === "cast" || field === "directors") && (
+                  <Filmography
+                    name={query}
+                    titles={collapse(all.filter(hit))}
+                    open={(i) => inspect(i.id)}
+                  />
+                )}
               <div className="filters">
                 {searching && (
                   <>
@@ -1599,13 +1644,37 @@ function Library({
                               />
                             ),
                             recommend: () => (
-                              <Shelf
-                                rail
-                                group
-                                label="Para ti"
-                                entries={recommendations}
-                                select={(i) => inspect(i.id)}
-                              />
+                              <>
+                                <Shelf
+                                  rail
+                                  group
+                                  label="Para ti"
+                                  entries={
+                                    split
+                                      ? recommendations.filter(
+                                          (i) => !affinity.entries.includes(i),
+                                        )
+                                      : recommendations
+                                  }
+                                  select={(i) => inspect(i.id)}
+                                />
+                                {split ? (
+                                  <Shelf
+                                    rail
+                                    group
+                                    label={
+                                      "Porque " +
+                                      (affinity.seed.favorite
+                                        ? "te gusta "
+                                        : "reprodujiste ") +
+                                      (affinity.seed.meta?.series ||
+                                        affinity.seed.title)
+                                    }
+                                    entries={affinity.entries}
+                                    select={(i) => inspect(i.id)}
+                                  />
+                                ) : null}
+                              </>
                             ),
                             trends: () => (
                               <Shelf

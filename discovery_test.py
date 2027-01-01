@@ -76,7 +76,7 @@ def test(pw):
             if dest := os.getenv("CAPTURE_DIR"):
                 page.mouse.move(5, 5)
                 page.wait_for_timeout(750)
-                page.screenshot(path=Path(dest) / (name + "-12.png"))
+                page.screenshot(path=Path(dest) / (name + "-13.png"))
 
         assert api.post(
             url + "/api/setup", data={"name": "Principal", "password": password}
@@ -144,6 +144,12 @@ def test(pw):
         expect(page.locator(".trailer")).to_have_attribute(
             "href", "https://www.youtube.com/watch?v=abcdefghijk"
         )
+        assert not page.locator(".previewFilm iframe").count()
+        page.route("https://www.youtube-nocookie.com/**",lambda route:route.fulfill(body="Preview"))
+        page.get_by_text("Ver tráiler",exact=True).click()
+        expect(page.locator(".previewFilm iframe")).to_have_attribute("src","https://www.youtube-nocookie.com/embed/abcdefghijk?autoplay=1")
+        page.get_by_text("Cerrar tráiler",exact=True).click()
+        expect(page.locator(".previewFilm iframe")).to_have_count(0)
         art_url = url + "/api/art/" + film["id"] + "/poster"
         page.get_by_label("Carátula", exact=True).set_input_files(
             {
@@ -167,6 +173,8 @@ def test(pw):
             "aria-pressed", "true"
         )
         page.locator(".credits").get_by_text("Álex Ríos").click()
+        expect(page.locator(".filmography")).to_contain_text("2 títulos")
+        shot("filmografia")
         expect(page.locator(".grid button")).to_have_count(2)
         page.get_by_label("Año", exact=True).select_option("2023")
         expect(page.locator(".grid button")).to_have_count(1)
@@ -182,6 +190,10 @@ def test(pw):
         expect(
             page.locator(".shelf", has_text="Para ti").locator(".grid button")
         ).to_have_count(4)
+        smart = page.get_by_label("Colecciones", exact=True)
+        smart.select_option("Descubre · Favoritos pendientes")
+        expect(page.locator(".grid button")).to_have_count(1)
+        smart.select_option("")
         page.set_viewport_size({"width": 390, "height": 844})
         page.get_by_text("Más información").click()
         shot("movil")

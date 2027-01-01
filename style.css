@@ -2365,3 +2365,94 @@ main:has(.musicDock:not([hidden])) {
     min-height: 44px;
   }
 }
+@media (prefers-reduced-motion: no-preference) {
+  .hero {
+    overflow: clip;
+  }
+  .scene.moving {
+    animation:
+      fade 0.55s,
+      panorama 16s ease-in-out infinite alternate;
+  }
+  .hero:is(:hover, :focus-within) .moving {
+    animation-play-state: running, paused;
+  }
+  @keyframes panorama {
+    from {
+      transform: scale(1);
+    }
+    to {
+      transform: scale(1.08) translateX(-1%);
+    }
+  }
+}
+.previewFilm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+.previewFilm iframe {
+  width: 100%;
+  aspect-ratio: 16/9;
+  border: 0;
+  border-radius: 20px;
+  background: black;
+}
+.filmography {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  background: linear-gradient(
+    125deg,
+    color-mix(in srgb, var(--red) 18%, transparent),
+    #ffffff08
+  );
+  border: 1px solid #ffffff28;
+  border-radius: 25px;
+  padding: 22px;
+  margin: 16px 0;
+  overflow-wrap: anywhere;
+}
+.filmography strong {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: clamp(54px, 10vw, 96px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--red);
+  color: var(--ink);
+  font-size: clamp(20px, 4vw, 32px);
+}
+.filmography p {
+  margin: 6px 0 12px;
+}
+.filmography button {
+  white-space: normal;
+  text-align: left;
+}
+.theater {
+  isolation: isolate;
+  border: 1px solid #ffffff25;
+}
+.theater:before {
+  content: "";
+  position: absolute;
+  inset: -45px;
+  background: var(--still) center/cover;
+  filter: blur(38px) brightness(0.4);
+  z-index: -1;
+}
+.theater video {
+  background: black;
+}
+.theater .transport {
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--red) 18%, #080810bb),
+    #080810ad
+  );
+  border-top: 1px solid #ffffff24;
+}

@@ -149,3 +149,83 @@ export function ranked(
     .slice(0, 16)
     .map((v) => v.i);
 }
+
+export function Trailer({ id }: { id: string }) {
+  const [open, setOpen] = React.useState(false);
+  if (!/^[\w-]{11}$/.test(id)) return null;
+  return (
+    <div className="previewFilm">
+      <button aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? "Cerrar tráiler" : "Ver tráiler"}
+      </button>
+      <a
+        className="trailer"
+        href={"https://www.youtube.com/watch?v=" + id}
+        target="_blank"
+        rel="noreferrer"
+      >
+        YouTube ↗
+      </a>
+      {open && (
+        <iframe
+          title="Tráiler de YouTube"
+          allowFullScreen
+          allow="autoplay; encrypted-media; picture-in-picture"
+          referrerPolicy="strict-origin-when-cross-origin"
+          src={"https://www.youtube-nocookie.com/embed/" + id + "?autoplay=1"}
+        />
+      )}
+    </div>
+  );
+}
+
+export function Filmography({
+  titles,
+  name,
+  open,
+}: {
+  titles: Item[];
+  name: string;
+  open: (i: Item) => void;
+}) {
+  const dates = titles
+    .map((i) => Number(i.meta?.year))
+    .filter((y) => y > 0)
+    .sort((a, b) => a - b);
+  const genres = new Map<string, number>();
+  for (const i of titles)
+    for (const g of i.meta?.genres || [])
+      genres.set(g, (genres.get(g) || 0) + 1);
+  const latest = titles
+    .slice()
+    .sort((a, b) => Number(b.meta?.year || 0) - Number(a.meta?.year || 0))[0];
+  if (!latest) return null;
+  return (
+    <section className="filmography" aria-label={"Filmografía de " + name}>
+      <strong aria-hidden>
+        {name
+          .trim()
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((s) => s[0])
+          .join("")}
+      </strong>
+      <div>
+        <b>
+          {titles.length === 1 ? "1 título" : titles.length + " títulos"} en tu
+          biblioteca
+        </b>
+        <p>
+          {[...new Set([dates[0], dates.at(-1)])].filter(Boolean).join(" – ")}{" "}
+          {Array.from(genres)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 3)
+            .map(([g]) => " · " + g)}
+        </p>
+        <button onClick={() => open(latest)}>
+          {latest.meta?.series || latest.title} →
+        </button>
+      </div>
+    </section>
+  );
+}
