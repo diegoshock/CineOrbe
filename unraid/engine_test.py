@@ -9,7 +9,7 @@ import tempfile
 import time
 from playwright.sync_api import sync_playwright
 
-IMAGE = os.getenv("TEST_IMAGE", "cineorbe:engine-0.7")
+IMAGE = os.getenv("TEST_IMAGE", "cineorbe:engine-0.8")
 FIRST_IMAGE = os.getenv("UPGRADE_FROM", IMAGE)
 
 
@@ -121,6 +121,9 @@ def test(root, browser):
                     page.locator(".sheet .primary").click()
                     page.get_by_role("button",name="Saltar introducción").click()
                     page.wait_for_function('document.querySelector("video")?.currentTime>=3')
+                    preview=api.get(url+"/api/preview/"+film["id"]+"/2")
+                    assert preview.ok and preview.body().startswith(bytes.fromhex("ffd8"))
+                    assert "no-store" in preview.headers["cache-control"]
                     print("Preferences and skip controls OK",flush=True)
                     tracks=api.get(url+"/api/tracks/"+film["id"]).json()
                     sub=tracks["subtitles"][0]["key"]

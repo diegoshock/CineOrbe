@@ -6,9 +6,9 @@ Servidor multimedia doméstico con interfaz web en español. Una imagen contiene
 
 ## Unraid desde GitHub Container Registry
 
-La plantilla usa `ghcr.io/diegoshock/cineorbe:engine-0.7` para amd64. Si el paquete es privado, su propietario puede habilitar el acceso público en GitHub Packages. Una plantilla pública por sí sola no concede acceso al paquete.
+La plantilla usa `ghcr.io/diegoshock/cineorbe:engine-0.8` para amd64. Si el paquete es privado, su propietario puede habilitar el acceso público en GitHub Packages. Una plantilla pública por sí sola no concede acceso al paquete.
 
-Para actualizar una instalación 0.2 a 0.6, detén Cineorbe y haz una copia de seguridad de /config. En **Docker → Cineorbe → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-0.7` y pulsa **Apply**. Conserva el puerto 18473 y los cuatro montajes. Descargar otra vez el XML por sí solo no cambia la imagen del contenedor existente.
+Para actualizar una instalación 0.2 a 0.7, detén Cineorbe y haz una copia de seguridad de /config. En **Docker → Cineorbe → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-0.8` y pulsa **Apply**. Conserva el puerto 18473 y los cuatro montajes. Descargar otra vez el XML por sí solo no cambia la imagen del contenedor existente.
 
 En la terminal de Unraid, descarga el instalador de la plantilla y confirma las tres rutas. Pulsa Intro para aceptar cada sugerencia o escribe la ruta real del NAS.
 
@@ -42,7 +42,7 @@ La imagen usa UID 99 y GID 100. Si los directorios ya existen, comprueba sus per
 ## Construcción opcional para desarrollo
 
 ```sh
-docker build -t cineorbe:engine-0.7 'https://github.com/diegoshock/CineOrbe.git#docker-engine'
+docker build -t cineorbe:engine-0.8 'https://github.com/diegoshock/CineOrbe.git#docker-engine'
 ```
 
 La etiqueta local sirve para el script de pruebas y para `unraid/run.sh`. La plantilla XML descarga la imagen de GHCR directamente.
@@ -59,7 +59,7 @@ docker run -d --name Cineorbe --restart unless-stopped --init \
   -v /srv/cineorbe/cache:/cache \
   -v /srv/movies:/media/Peliculas:ro \
   -v /srv/tv:/media/Series:ro \
-  cineorbe:engine-0.7
+  cineorbe:engine-0.8
 ```
 
 El primer inicio también requiere la clave de /config/setup-key. No expongas el puerto directamente a Internet. Usa una VPN o un proxy con TLS. Para cookies exclusivas de HTTPS define CINEORBE_SECURE=1. Las sesiones duran 12 horas. La cuenta administradora puede crear usuarios, asignar una biblioteca o todas y cambiar contraseñas. Editar una cuenta revoca sus sesiones. El acceso por carpeta se combina con el límite de edad opcional.
@@ -86,6 +86,16 @@ Cada carpeta inmediata bajo /media es una biblioteca. En el engranaje de adminis
 - MP4, MKV, WebM, MOV, AVI y M4V. Usa nombres S01E02 o 1x02. Para cada episodio se admite un NFO y un WebVTT del mismo nombre. También se leen movie.nfo, tvshow.nfo y JPEG con sufijos -poster y -fanart.
 - El inventario se actualiza al inicio y cada 900 segundos por defecto. SCAN_INTERVAL admite de 30 a 86400 segundos. **Analizar ahora** solicita un inventario adicional. **Actualizar fichas** vuelve a generar los metadatos. No se siguen enlaces simbólicos. Los archivos inaccesibles pueden desaparecer del inventario hasta el siguiente análisis.
 - TMDB_TOKEN es opcional. Si lo configuras, el servidor puede enviar títulos de las bibliotecas a TMDB para completar fichas y arte. Se omite el modo Personal. Configura el tipo antes de activar el token si tienes vídeos privados. Sin token se usan los archivos locales y fotogramas. Este producto utiliza la API de TMDB pero no está respaldado ni certificado por TMDB.
+## Reproductor y navegación en Engine 0.8
+
+En móvil, desliza la barra inferior para ver las seis pestañas. El botón circular abre el buscador global. El borde esmerilado acompaña al color de tu perfil y las transiciones respetan el ajuste de movimiento reducido del dispositivo.
+
+En el reproductor, pasa el puntero sobre la barra de posición para ver una miniatura. Con el mando o teclado, enfoca la barra y usa las flechas laterales para explorar en pasos de diez segundos. Confirma con Enter o cancela con Escape. FFmpeg extrae una imagen por petición, con un máximo de dos simultáneas y cinco segundos por imagen. Si no hay imagen disponible, se muestra el tiempo. Las miniaturas usan los permisos del vídeo y se descartan tras la petición.
+
+Si tienes activado el avance automático, durante los últimos diez segundos puedes adelantar el cambio de episodio o cancelarlo para esa reproducción. El reproductor conserva la pantalla completa al avanzar cuando el navegador admite la API de pantalla completa para elementos HTML. Los controles nativos de iOS pueden comportarse de forma distinta.
+
+Las opciones fijas indican la tasa objetivo de vídeo. El consumo total incluye también audio y transporte. Para ahorrar datos, prueba 360p a 0,7 Mb/s. Para ajustar la calidad según tu red usa **Adaptativa**.
+
 ## Explorar el catálogo en Engine 0.7
 
 En **Inicio**, usa las flechas del carrusel o desliza la portada. **Más información** abre la ficha a pantalla completa. Pulsa un nombre de reparto, dirección o productora para ver los títulos de esa persona o empresa disponibles para tu perfil.
@@ -135,7 +145,7 @@ El reproductor comienza en **Direct Play** y entrega el archivo original. Si el 
 | --- | --- |
 | Direct Stream | Conserva el vídeo H.264 compatible, genera audio AAC estéreo y lo empaqueta en HLS. |
 | Adaptativa | Genera variantes H.264/AAC hasta 360p, 480p, 720p y 1080p según la fuente. El cliente elige según el ancho de banda. |
-| HLS fijo | Convierte a resolución original o limita a 480p, 720p o 1080p. |
+| HLS fijo | Convierte a resolución original o limita a 360p, 480p, 720p o 1080p. |
 
 Solo se ejecuta una conversión a la vez. Las variantes adaptativas de un título se generan juntas y consumen más CPU y espacio. Puedes reproducir mientras se convierte. Para reanudar, el servidor debe haber procesado el punto guardado. Las conversiones continúan al cerrar el reproductor.
 
@@ -173,5 +183,5 @@ Para migrar desde la versión de perfiles, copia el contenido del antiguo data/ 
 ## Verificación para desarrollo
 
 - `python3 unraid/engine_test.py` comprueba la imagen local con tres contenedores sucesivos, almacenamiento temporal y una biblioteca de prueba. En el equipo de pruebas requiere Docker Engine, FFmpeg, Chromium y Playwright para Python.
-- Para ensayar una actualización con dos imágenes ya descargadas, usa `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-0.6 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-0.7 python3 unraid/engine_test.py`.
-- Para probar el código fuera de la imagen, ejecuta `npm ci`, `npm run build`, `cargo build --locked`, `npm test`, `python3 playback_test.py`, `python3 metadata_test.py`, `python3 operations_test.py`, `python3 browser_test.py` y `python3 discovery_test.py` desde la raíz. Se necesitan Node 24, Rust estable, un compilador C, Python 3, FFmpeg, FFprobe, curl y OpenSSL. Ejecuta las pruebas en serie porque comparten el puerto local 8080.
+- Para ensayar una actualización con dos imágenes ya descargadas, usa `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-0.7 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-0.8 python3 unraid/engine_test.py`.
+- Para probar el código fuera de la imagen, ejecuta `npm ci`, `npm run build`, `cargo build --locked`, `npm test`, `python3 playback_test.py`, `python3 metadata_test.py`, `python3 operations_test.py`, `python3 browser_test.py`, `python3 discovery_test.py` y `python3 series_test.py` desde la raíz. Se necesitan Node 24, Rust estable, un compilador C, Python 3, FFmpeg, FFprobe, curl y OpenSSL. Ejecuta las pruebas en serie porque comparten el puerto local 8080.
