@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Container version="2">
   <Name>Cineorbe</Name>
-  <Repository>ghcr.io/diegoshock/cineorbe:engine-1.4</Repository>
+  <Repository>ghcr.io/diegoshock/cineorbe:engine-1.5</Repository>
   <Registry>https://github.com/users/diegoshock/packages/container/package/cineorbe</Registry>
   <TemplateURL>https://raw.githubusercontent.com/diegoshock/CineOrbe/docker-engine/unraid/my-Cineorbe.xml</TemplateURL>
   <Network>bridge</Network>
