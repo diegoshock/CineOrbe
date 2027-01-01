@@ -9,6 +9,7 @@ use std::{
 type LiveSessions = HashMap<(i64, String), (Instant, Value)>;
 static LIVE: LazyLock<Mutex<LiveSessions>> = LazyLock::new(Default::default);
 static SUBS: Semaphore = Semaphore::const_new(2);
+static HW_FAILURE: Mutex<Option<Instant>> = Mutex::new(None);
 pub static ENCODER: LazyLock<String> = LazyLock::new(detect);
 
 fn device(cmd: &mut Command, encoder: &str) {
@@ -289,7 +290,14 @@ pub async fn convert(
     if !matches!(mode, "fixed" | "copy" | "auto") || !matches!(height, 0 | 360 | 480 | 720 | 1080) {
         return Err(BAD);
     }
+    let limit = ops::ceiling(&db()?)?;
+    let height = if limit > 0 && mode == "fixed" && (height == 0 || height > limit) {
+        limit
+    } else {
+        height
+    };
     let suffix = match mode {
+        "auto" if limit > 0 => format!("-{limit}-auto"),
         "copy" => "-copy".into(),
         "auto" => "-auto".into(),
         _ if height > 0 => format!("-{height}"),
@@ -328,7 +336,10 @@ pub async fn convert(
     }
     let levels = renditions(
         if adaptive {
-            video["height"].as_u64().unwrap_or(720)
+            video["height"]
+                .as_u64()
+                .unwrap_or(720)
+                .min(if limit > 0 { limit } else { 1080 })
         } else {
             height
         },
@@ -345,7 +356,17 @@ pub async fn convert(
         let _encoding = Encoding;
         let started = Instant::now();
         ops::log("info", &format!("Conversión iniciada · {}", p.display()));
-        let mut encoder = if copy { "copy" } else { ENCODER.as_str() };
+        let mut encoder = if copy {
+            "copy"
+        } else if HW_FAILURE
+            .lock()
+            .unwrap()
+            .is_some_and(|t| t.elapsed().as_secs() < 300)
+        {
+            "libx264"
+        } else {
+            ENCODER.as_str()
+        };
         loop {
             let mut cmd = Command::new("ffmpeg");
             cmd.kill_on_drop(true).args([
@@ -474,6 +495,11 @@ pub async fn convert(
                 return Err(FAIL);
             }
             ops::log("error", "Falló la GPU. Se reintenta por CPU");
+            *HW_FAILURE.lock().unwrap() = Some(Instant::now());
+            ops::log(
+                "warn",
+                "Falló el codificador de hardware. Se usará CPU durante cinco minutos.",
+            );
             encoder = "libx264";
         }
     });
@@ -553,7 +579,19 @@ pub async fn maintain() {
 fn valid_track(track: &str) -> bool {
     let (audio, mode) = track.split_once('-').unwrap_or((track, "0"));
     audio.parse::<u8>().is_ok()
-        && matches!(mode, "0" | "360" | "480" | "720" | "1080" | "auto" | "copy")
+        && matches!(
+            mode,
+            "0" | "360"
+                | "480"
+                | "720"
+                | "1080"
+                | "auto"
+                | "copy"
+                | "360-auto"
+                | "480-auto"
+                | "720-auto"
+                | "1080-auto"
+        )
 }
 pub fn valid_segment(track: &str, file: &str) -> bool {
     if !valid_track(track) {

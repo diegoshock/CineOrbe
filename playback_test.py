@@ -182,6 +182,21 @@ def test():
                     if mode == "copy"
                     else 360 if mode == "fixed" else min(540, int(name[1:-5]))
                 )
+        request("/api/progress/" + item, 3)
+        assert request("/api/operations")["people"][0]["started"] == 1
+        request("/api/progress/" + item, 0)
+        assert request("/api/operations")["people"][0]["finished"] == 1
+        request("/api/operations", {"action":"bandwidth","height":480})
+        endpoint = "/api/convert/" + item + "/1"
+        limited = request(endpoint, {"mode":"auto"})
+        wait(lambda: not request("/api/admin")["busy"])
+        assert "-480-auto/" in limited
+        assert request(limited).count(b"#EXT-X-STREAM-INF") == 2
+        assert b"#EXTINF" in request(limited.replace("index", "v480"))
+        assert request(endpoint, {"mode":"fixed","height":1080}).endswith("-480/index.m3u8")
+        wait(lambda: not request("/api/admin")["busy"])
+        request("/api/operations", {"action":"bandwidth","height":0})
+        assert request(endpoint, {"mode":"auto"}).endswith("-auto/index.m3u8")
         print(
             "Direct Stream, adaptive HLS, alternate audio, subtitles, cleanup and sessions OK"
         )

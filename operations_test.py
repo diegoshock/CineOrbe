@@ -93,6 +93,8 @@ def test(pw):
         ).ok
         assert login(child, 2).ok
         assert child.get(ops).status == 403
+        assert child.post(ops,data={"action":"bandwidth","height":360}).status==403
+        assert command("bandwidth",height=999).status==400
         assert child.post(ops, data={"action": "backup"}).status == 403
         state = read()
         assert len(state["devices"]) == 2 and state["own"]
@@ -119,12 +121,20 @@ def test(pw):
         assert command("schedule", scan=0, hours=12).status == 400
         page.goto(url)
         page.get_by_label("Administración", exact=True).click()
-        expect(page.locator(".meter")).to_have_count(4)
+        expect(page.locator(".meter")).to_have_count(6)
+        cap=page.get_by_label("Perfil máximo de vídeo HLS")
+        cap.select_option("720")
+        expect(cap).to_have_value("720")
+        assert read()["ceiling"] == 720
         page.locator(".diagnostics summary").click()
-        expect(page.locator(".diagnostics")).to_contain_text("Cineorbe 1.3.0")
+        expect(page.locator(".diagnostics")).to_contain_text("Cineorbe 1.4.0")
         if dest := os.getenv("CAPTURE_DIR"):
             page.wait_for_timeout(500)
-            page.screenshot(path=Path(dest) / "diagnostico-10.png")
+            page.screenshot(path=Path(dest) / "diagnostico-14.png")
+            page.locator(".diagnostics summary").click()
+            page.wait_for_timeout(5500)
+            page.screenshot(path=Path(dest) / "rendimiento-14.png")
+            page.locator(".diagnostics summary").click()
         page.locator(".diagnostics summary").click()
         page.get_by_text("Tareas programadas", exact=True).click()
         page.locator("input[name=scan]").fill("1200")
@@ -151,6 +161,7 @@ def test(pw):
         server = start()
         assert owner.get(ops).status == 401 and login(owner).ok
         state = read()
+        assert state["ceiling"] == 720
         assert state["scan"] == 1200 and not state["pending"], state
         assert any(b["name"].startswith("previa-") for b in state["backups"])
         assert command("schedule", scan=1800, hours=6).ok

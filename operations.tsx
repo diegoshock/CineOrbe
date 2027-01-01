@@ -25,6 +25,8 @@ type Job = {
 };
 type Dashboard = {
   version: string;
+  ceiling: number;
+  encoder: string;
   secure: boolean;
   readonly: boolean;
   inventory?: {
@@ -38,6 +40,8 @@ type Dashboard = {
   };
   metrics?: {
     cpu: number | null;
+    gpu: number | null;
+    mbps: number | null;
     ram: number;
     used: number;
     at: number;
@@ -49,7 +53,15 @@ type Dashboard = {
   next: number;
   backups: { created: number; size: number; name: string }[];
   pending?: string;
-  people: { id: number; name: string; blocked: number; sessions: number }[];
+  people: {
+    id: number;
+    name: string;
+    blocked: number;
+    sessions: number;
+    started: number;
+    finished: number;
+    last: number | null;
+  }[];
   devices: {
     device: string;
     name: string;
@@ -110,6 +122,7 @@ export function Operations() {
     [message, show] = useState(""),
     [filter, search] = useState(""),
     [fault, offline] = useState(false);
+  const [samples, record] = useState<{ at: number; rate: number }[]>([]);
   async function refresh() {
     try {
       const res = await fetch("/api/operations");
@@ -118,7 +131,15 @@ export function Operations() {
         return;
       }
       if (!res.ok) throw Error();
-      set(await res.json());
+      const next: Dashboard = await res.json();
+      set(next);
+      const m = next.metrics;
+      if (m && m.mbps != null) {
+        const point = { at: m.at, rate: m.mbps };
+        record((prev) =>
+          prev.at(-1)?.at === point.at ? prev : [...prev.slice(-59), point],
+        );
+      }
       offline(false);
     } catch {
       offline(true);
@@ -240,6 +261,42 @@ export function Operations() {
                 m.ram ? bytes(m.used) + " de " + bytes(m.ram) : "Sin datos"
               }
             />
+            <Metric
+              icon={<Monitor />}
+              name="GPU"
+              percent={m.gpu}
+              detail={m.gpu == null ? "Sin telemetría" : "Uso máximo visible"}
+            />
+            <div className="meter">
+              <div>
+                <Activity />
+                Salida
+                <b>{m.mbps == null ? "—" : m.mbps.toFixed(2) + " Mb/s"}</b>
+              </div>
+              <svg
+                className="traffic"
+                viewBox="0 0 240 36"
+                preserveAspectRatio="none"
+                aria-hidden
+              >
+                <polyline
+                  fill="none"
+                  stroke="var(--red)"
+                  strokeWidth="2"
+                  points={samples
+                    .map((p, n) =>
+                      [
+                        (60 - samples.length + n) * 4,
+                        34 -
+                          (32 * p.rate) /
+                            Math.max(1, ...samples.map((v) => v.rate)),
+                      ].join(","),
+                    )
+                    .join(" ")}
+                />
+              </svg>
+              <span>Red · hasta 60 muestras</span>
+            </div>
             {m.disks.map((d) => (
               <Metric
                 key={d.path}
@@ -257,6 +314,38 @@ export function Operations() {
           </p>
         </>
       )}
+      <div className="activeJob">
+        <b>
+          <Activity />
+          Transcodificación · {data.encoder}
+        </b>
+        <label>
+          Perfil máximo de vídeo HLS
+          <select
+            disabled={busy}
+            value={data.ceiling}
+            onChange={(e) =>
+              run("bandwidth", { height: Number(e.target.value) })
+            }
+          >
+            <option value={0}>Sin límite adicional</option>
+            {[
+              [360, "0,7"],
+              [480, "1,2"],
+              [720, "2,8"],
+              [1080, "5,5"],
+            ].map(([h, b]) => (
+              <option value={h} key={h}>
+                {h}p · {b} Mb/s
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="caption">
+          Objetivo por vídeo para nuevas conversiones. El audio y la
+          reproducción directa quedan fuera del límite.
+        </p>
+      </div>
       {job && (
         <div className="activeJob">
           <b>
@@ -409,7 +498,13 @@ export function Operations() {
                   : ""}
             </b>
             <span>
-              {p.sessions} {p.sessions === 1 ? "sesión" : "sesiones"}
+              {p.sessions} {p.sessions === 1 ? "sesión" : "sesiones"} ·{" "}
+              {p.started} en curso · {p.finished} completados
+              {p.last ? (
+                <small className="lastPlay">
+                  Último progreso · {new Date(p.last * 1000).toLocaleString()}
+                </small>
+              ) : null}
             </span>
             {p.sessions > (p.id === 1 ? 1 : 0) && (
               <button

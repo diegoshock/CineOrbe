@@ -35,6 +35,8 @@ pub fn init() {
       CREATE TRIGGER IF NOT EXISTS trim_events AFTER INSERT ON events BEGIN
         DELETE FROM events WHERE seq<=new.seq-500;
       END;
+      CREATE TABLE IF NOT EXISTS streaming(id INTEGER PRIMARY KEY,height INTEGER NOT NULL);
+      INSERT OR IGNORE INTO streaming VALUES(1,0);
       CREATE TABLE IF NOT EXISTS schedule(id INTEGER PRIMARY KEY,scan INTEGER,hours INTEGER,next INTEGER);
       CREATE TABLE IF NOT EXISTS suspended(id INTEGER PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS devices(token TEXT PRIMARY KEY,device TEXT UNIQUE,agent TEXT,started INTEGER);
@@ -237,6 +239,48 @@ fn disks() -> Vec<Value> {
     }
     out
 }
+pub fn ceiling(c: &Connection) -> Result<u64, Error> {
+    c.query_row("SELECT height FROM streaming WHERE id=1", [], |r| r.get(0))
+        .map_err(|_| FAIL)
+}
+
+fn gpu_busy() -> Option<u64> {
+    let percent = |s: &str| s.trim().parse::<u64>().ok().filter(|n| *n <= 100);
+    if let Ok(out) = std::process::Command::new("timeout")
+        .args([
+            "2",
+            "nvidia-smi",
+            "--query-gpu=utilization.gpu",
+            "--format=csv,noheader,nounits",
+        ])
+        .output()
+        && out.status.success()
+        && let Some(load) = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(percent)
+            .max()
+    {
+        return Some(load);
+    }
+    fs::read_dir("/sys/class/drm")
+        .ok()?
+        .flatten()
+        .filter(|d| d.file_name().to_string_lossy().starts_with("card"))
+        .filter_map(|d| fs::read_to_string(d.path().join("device/gpu_busy_percent")).ok())
+        .filter_map(|s| percent(&s))
+        .max()
+}
+fn transmitted() -> Option<u64> {
+    fs::read_to_string("/proc/net/dev")
+        .ok()?
+        .lines()
+        .skip(2)
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(iface, _)| iface.trim() != "lo")
+        .map(|(_, fields)| fields.split_whitespace().nth(8)?.parse::<u64>().ok())
+        .sum()
+}
+
 fn sample(prev: &mut Option<(u64, u64)>) -> Value {
     let mut cpu = None;
     if let Ok(raw) = fs::read_to_string("/proc/stat") {
@@ -271,15 +315,22 @@ fn sample(prev: &mut Option<(u64, u64)>) -> Value {
     let used = ram
         .zip(bytes("MemAvailable:"))
         .map(|(a, b)| a.saturating_sub(b));
-    json!({"cpu":cpu,"ram":ram,"used":used,"disks":disks(),"at":now()})
+    json!({"gpu":gpu_busy(),"tx":transmitted(),"cpu":cpu,"ram":ram,"used":used,"disks":disks(),"at":now()})
 }
 pub async fn monitor() {
     let mut prev = None;
+    let mut network: Option<(std::time::Instant, u64)> = None;
     loop {
-        if let Ok((data, updated)) =
+        if let Ok((mut data, updated)) =
             tokio::task::spawn_blocking(move || (sample(&mut prev), prev)).await
         {
             prev = updated;
+            let instant = std::time::Instant::now();
+            let current = data["tx"].as_u64();
+            data["mbps"] = json!(network.zip(current).and_then(|((at, old), tx)| Some(
+                tx.checked_sub(old)? as f64 * 8e-6 / instant.duration_since(at).as_secs_f64()
+            )));
+            network = current.map(|tx| (instant, tx));
             *METRICS.lock().unwrap() = data;
         }
         tokio::time::sleep(Duration::from_secs(5)).await;
@@ -307,7 +358,7 @@ fn overview(current: String) -> Result<Json<Value>, Error> {
     )?;
     let people = rows(
         &c,
-        "SELECT json_object('id',id,'name',name,'blocked',id IN(SELECT id FROM suspended),'sessions',(SELECT count(*) FROM sessions s WHERE s.id=profiles.id AND expires>unixepoch())) FROM profiles JOIN accounts USING(id) ORDER BY id",
+        "SELECT json_object('id',id,'name',name,'finished',(SELECT count(*) FROM playback WHERE profile=profiles.id AND updated>0 AND time=0),'started',(SELECT count(*) FROM playback WHERE profile=profiles.id AND time>0),'last',(SELECT max(updated) FROM playback WHERE profile=profiles.id),'blocked',id IN(SELECT id FROM suspended),'sessions',(SELECT count(*) FROM sessions s WHERE s.id=profiles.id AND expires>unixepoch())) FROM profiles JOIN accounts USING(id) ORDER BY id",
     )?;
     let devices = rows(
         &c,
@@ -324,7 +375,7 @@ fn overview(current: String) -> Result<Json<Value>, Error> {
     let metrics = METRICS.lock().unwrap().clone();
     let job = JOB_STATE.lock().unwrap().clone();
     Ok(Json(
-        json!({"inventory":inventory,"version":env!("CARGO_PKG_VERSION"),"secure":env::var("CINEORBE_SECURE").as_deref()==Ok("1"),"readonly":env::var("CINEORBE_READ_ONLY").as_deref()==Ok("1"),"metrics":metrics,"job":job,"events":events,"people":people,"devices":devices,"own":own,"backups":backups(),"pending":pending(),"scan":scan,"hours":hours,"next":next}),
+        json!({"ceiling":ceiling(&c)?,"encoder":engine::ENCODER.as_str(),"inventory":inventory,"version":env!("CARGO_PKG_VERSION"),"secure":env::var("CINEORBE_SECURE").as_deref()==Ok("1"),"readonly":env::var("CINEORBE_READ_ONLY").as_deref()==Ok("1"),"metrics":metrics,"job":job,"events":events,"people":people,"devices":devices,"own":own,"backups":backups(),"pending":pending(),"scan":scan,"hours":hours,"next":next}),
     ))
 }
 pub async fn dashboard(
@@ -340,6 +391,18 @@ fn action(data: Value, current: String) -> Result<(), Error> {
     let mut c = db()?;
     let name = data["name"].as_str().unwrap_or("");
     match data["action"].as_str().ok_or(BAD)? {
+        "bandwidth" => {
+            let h = data["height"]
+                .as_u64()
+                .filter(|n| matches!(n, 0 | 360 | 480 | 720 | 1080))
+                .ok_or(BAD)?;
+            c.execute("UPDATE streaming SET height=? WHERE id=1", [h])
+                .map_err(|_| FAIL)?;
+            log(
+                "info",
+                &format!("Perfil máximo de conversión actualizado · {h}"),
+            );
+        }
         "backup" => return backup(false),
         "restore" => {
             let _guard = COPY.try_lock().map_err(|_| StatusCode::CONFLICT)?;
