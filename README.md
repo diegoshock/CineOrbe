@@ -6,7 +6,9 @@ Servidor multimedia doméstico con interfaz web en español. Una imagen contiene
 
 ## Unraid desde GitHub Container Registry
 
-La plantilla usa `ghcr.io/diegoshock/cineorbe:engine-0.2` para amd64. Si el paquete es privado, su propietario puede habilitar el acceso público en GitHub Packages. Una plantilla pública por sí sola no concede acceso al paquete.
+La plantilla usa `ghcr.io/diegoshock/cineorbe:engine-0.3` para amd64. Si el paquete es privado, su propietario puede habilitar el acceso público en GitHub Packages. Una plantilla pública por sí sola no concede acceso al paquete.
+
+Para actualizar una instalación 0.2, detén Cineorbe y haz una copia de seguridad de /config. En **Docker → Cineorbe → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-0.3` y pulsa **Apply**. Conserva el puerto 18473 y los cuatro montajes. Descargar otra vez el XML por sí solo no cambia la imagen del contenedor existente.
 
 En la terminal de Unraid, descarga el instalador de la plantilla y confirma las tres rutas. Pulsa Intro para aceptar cada sugerencia o escribe la ruta real del NAS.
 
@@ -40,7 +42,7 @@ La imagen usa UID 99 y GID 100. Si los directorios ya existen, comprueba sus per
 ## Construcción opcional para desarrollo
 
 ```sh
-docker build -t cineorbe:engine-0.2 'https://github.com/diegoshock/CineOrbe.git#docker-engine'
+docker build -t cineorbe:engine-0.3 'https://github.com/diegoshock/CineOrbe.git#docker-engine'
 ```
 
 La etiqueta local sirve para el script de pruebas y para `unraid/run.sh`. La plantilla XML descarga la imagen de GHCR directamente.
@@ -57,7 +59,7 @@ docker run -d --name Cineorbe --restart unless-stopped --init \
   -v /srv/cineorbe/cache:/cache \
   -v /srv/movies:/media/Peliculas:ro \
   -v /srv/tv:/media/Series:ro \
-  cineorbe:engine-0.2
+  cineorbe:engine-0.3
 ```
 
 El primer inicio también requiere la clave de /config/setup-key. No expongas el puerto directamente a Internet. Usa una VPN o un proxy con TLS. Para cookies exclusivas de HTTPS define CINEORBE_SECURE=1. Las sesiones duran 12 horas. La cuenta administradora puede crear usuarios, asignar una biblioteca o todas y cambiar contraseñas. Editar una cuenta revoca sus sesiones. La restricción es por carpeta, sin clasificación de edad.
@@ -87,6 +89,18 @@ Cada carpeta inmediata bajo /media es una biblioteca. En el engranaje de adminis
 - El inicio muestra los títulos añadidos recientemente y filas por biblioteca. Las fichas permiten guardar favoritos, elegir una temporada y reproducir episodios. La reproducción directa depende de los códecs del navegador. HLS genera H.264/AAC progresivo con una pista seleccionada y resolución original o limitada a 1080p, 720p o 480p. Se admite una conversión simultánea a calidad fija. No hay selección adaptativa. Las conversiones siguen hasta el final y no se eliminan automáticamente.
 - La actividad reciente muestra progreso guardado en los últimos 15 segundos. No representa conexiones en tiempo real.
 
+## Bibliotecas inteligentes en 0.3
+
+En **Administración → Bibliotecas**, abre una biblioteca o pulsa **Crear biblioteca**. Selecciona las rutas montadas y el tipo de contenido. Cada ruta de primer nivel pertenece a una biblioteca. Si la seleccionas en otra, se mueve al guardar. El nombre identifica al grupo. Quitar oculta las rutas del catálogo y bloquea su reproducción. No modifica archivos, permisos de perfil ni historial. Los permisos siguen ligados al nombre de la carpeta física dentro de /media.
+
+Para añadir otra carpeta en Docker Manager, monta su ruta en modo de solo lectura dentro de /media con un nombre único. Por ejemplo, usa /mnt/user/MultiMedia/Musica como origen y /media/Musica como destino. El siguiente inventario detecta MP3, FLAC, Ogg, Opus, WAV y M4A. La música tiene reproducción directa y etiquetas básicas. Las bibliotecas de anime y documentales pueden mezclar películas y episodios.
+
+- El primer análisis actualiza las fichas de 0.2. En los siguientes, el servidor recorre las rutas y solo procesa los cambios detectados. Usa **Actualizar fichas** para forzar una nueva lectura. El intervalo se cuenta al terminar el inventario.
+- En cada biblioteca escribe el idioma y la región, por ejemplo `es-CL`. Con TMDB_TOKEN, el servidor busca por ID, título y año según los datos disponibles. Admite uniqueid de IMDb y TMDB en NFO y nombres con tt1234567 o tmdb-123. Las consultas se almacenan 24 horas. El arte local tiene prioridad. En **Créditos y archivo**, el administrador puede guardar `tt1234567` o `tmdb:123` y borrar el campo para restaurar la detección automática. En episodios usa el ID de la serie y corrige cada archivo por separado.
+- Las versiones se agrupan por ID o por título y año dentro de la biblioteca. Los posibles duplicados coinciden en tamaño y muestras de los primeros y últimos 64 KiB. Comprueba los archivos completos antes de tomar decisiones.
+- Las series admiten especiales S00, season.jpg, avance automático y avisos de huecos en la numeración hasta el último episodio disponible de cada temporada normal, con un límite de 2000. No se comprueban temporadas ausentes ni episodios posteriores al último archivo.
+- **Mi lista y colecciones** guarda listas por perfil. El filtro de colecciones incluye sagas. **Historial** resume completados, pendientes y favoritos. **Porque viste** usa géneros del historial reciente. **Tendencias** cuenta perfiles distintos con actividad por archivo en siete días, incluido el marcado manual. **Estrenos recientes** utiliza el año actual y el anterior.
+
 ## Operación
 
 Comprueba el estado con `docker inspect -f '{{.State.Health.Status}}' Cineorbe` o GET /health. Para actualizar, detén el contenedor y respalda /config antes de recrearlo con los mismos montajes. Usa un único servidor por base. Los historiales usan ruta, tamaño y fecha de modificación. Al mover o sustituir un vídeo puede cambiar su identidad. Con el contenedor detenido se pueden retirar las conversiones de /cache.
@@ -96,4 +110,5 @@ Para migrar desde la versión de perfiles, copia el contenido del antiguo data/ 
 ## Verificación para desarrollo
 
 - `python3 unraid/engine_test.py` comprueba la imagen local con dos contenedores sucesivos, almacenamiento temporal y una biblioteca de prueba. En el equipo de pruebas requiere Docker Engine, FFmpeg, Chromium y Playwright para Python.
-- Para probar el código fuera de la imagen, ejecuta `npm ci`, `npm run build`, `cargo build --locked`, `npm test` y `python3 browser_test.py` desde la raíz. Se necesitan Node 24, Rust estable, un compilador C, Python 3, FFmpeg, FFprobe, curl y OpenSSL. El puerto 8080 debe estar libre.
+- Para ensayar una actualización con dos imágenes ya descargadas, usa `UPGRADE_FROM=cineorbe:engine-0.2 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-0.3 python3 unraid/engine_test.py`.
+- Para probar el código fuera de la imagen, ejecuta `npm ci`, `npm run build`, `cargo build --locked`, `npm test`, `python3 metadata_test.py` y `python3 browser_test.py` desde la raíz. Se necesitan Node 24, Rust estable, un compilador C, Python 3, FFmpeg, FFprobe, curl y OpenSSL. El puerto 8080 debe estar libre.

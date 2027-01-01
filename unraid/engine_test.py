@@ -1,5 +1,6 @@
 """Run with Python, Playwright, Chromium, Docker Engine and FFmpeg on the test host."""
 import json
+import os
 from pathlib import Path
 import secrets
 import shutil
@@ -8,7 +9,8 @@ import tempfile
 import time
 from playwright.sync_api import sync_playwright
 
-IMAGE = "cineorbe:engine-0.3"
+IMAGE = os.getenv("TEST_IMAGE", "cineorbe:engine-0.3")
+FIRST_IMAGE = os.getenv("UPGRADE_FROM", IMAGE)
 
 
 def docker(*args):
@@ -51,7 +53,7 @@ def test(root, browser):
                        "--security-opt","no-new-privileges","--cap-drop","ALL",
                        "-p","127.0.0.1::8080","-v",config+":/config","-v","/cache",
                        "-v",str(root/"Movies")+":/media/Peliculas:ro",
-                       "-v",str(root/"TV")+":/media/Series:ro",IMAGE)
+                       "-v",str(root/"TV")+":/media/Series:ro",FIRST_IMAGE if first else IMAGE)
             try:
                 url="http://"+docker("port",cid,"8080/tcp")
                 page=browser.new_page(viewport={"width":1360,"height":900})
