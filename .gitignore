@@ -6,3 +6,9 @@ data/
 .env
 cache/
 __pycache__/
+clients/**/build/
+clients/android/.gradle/
+clients/android/local.properties
+clients/ios/*.xcodeproj/
+clients/ios/Cineorbe/Info.plist
+clients/ios/*.zip

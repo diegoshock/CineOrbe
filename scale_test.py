@@ -57,6 +57,7 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
         )
         assert second.status == 304 and not second.body()
         # Concurrent warm catalog refreshes from authenticated clients.
+        page.goto(url+"/icon.svg")
         results = page.evaluate("""async ({tag}) => {
           return Promise.all(Array.from({length:32}, async ()=>{
             const r=await fetch('/api/library',{headers:{'If-None-Match':tag}});

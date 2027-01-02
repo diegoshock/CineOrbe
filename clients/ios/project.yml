@@ -1,0 +1,19 @@
+name: Cineorbe
+targets:
+  Cineorbe:
+    type: application
+    platform: iOS
+    deploymentTarget: '16.0'
+    sources: [Cineorbe]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.cineorbe.mobile
+      SWIFT_VERSION: '5.0'
+    info:
+      path: Cineorbe/Info.plist
+      properties:
+        UILaunchScreen: {}
+        NSLocalNetworkUsageDescription: Conectar con tu servidor Cineorbe.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
