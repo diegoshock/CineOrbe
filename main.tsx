@@ -1,3 +1,4 @@
+import { Family, KidsHome } from "./family";
 import { matchesLanguage, type Options } from "./experience";
 import { Filmography, Trailer } from "./discover";
 import { MusicLibrary, useMusic, CastButton } from "./music";
@@ -504,9 +505,10 @@ const tabs = [
 function App() {
   return (
     <Access>
-      {(profile, controls, open) => (
+      {(profile, controls, open, kidName) => (
         <Library
           key={profile}
+          kidName={kidName}
           profile={profile}
           controls={controls}
           open={open}
@@ -1224,6 +1226,7 @@ function TitleSheet({
 }
 
 function Library({
+  kidName,
   open,
   profile,
   controls,
@@ -1231,6 +1234,7 @@ function Library({
   profile: number;
   open: () => void;
   controls: React.ReactNode;
+  kidName: string;
 }) {
   const { options, visible, panel } = usePreferences();
   const [items, set] = useState<Item[]>(),
@@ -1480,7 +1484,7 @@ function Library({
     !genre &&
     !!filtered.length;
   return (
-    <main>
+    <main className={kidName ? "kids" : ""}>
       <header>
         <strong>
           <img src="/icon.svg" alt="" />
@@ -1535,6 +1539,12 @@ function Library({
             >
               <RefreshCw className={busy ? "spin" : ""} />
             </button>
+            <Family
+              admin={profile === 1}
+              kids={!!kidName}
+              items={all}
+              inspect={inspect}
+            />
             {panel}
             {controls}
           </div>
@@ -1582,7 +1592,9 @@ function Library({
           "Cargando…"
         ) : !items.length ? (
           <article>
-            <small>BIENVENIDO A CINEORBE</small>
+            <small>
+              {kidName ? "Cineorbe Kids · " + kidName : "BIENVENIDO A CINEORBE"}
+            </small>
             <h1>
               Tus películas,
               <br />
@@ -1599,12 +1611,26 @@ function Library({
                 <button onClick={open}>Gestionar bibliotecas</button>
               </>
             ) : (
-              <p>Aún no hay vídeos disponibles para tu cuenta.</p>
+              <p>
+                {kidName
+                  ? "Pide a una persona adulta que elija películas para ti."
+                  : "Aún no hay vídeos disponibles para tu cuenta."}
+              </p>
             )}
           </article>
         ) : (
           <>
-            {featured && visible("hero") && (
+            {featured && kidName && (
+              <KidsHome
+                name={kidName}
+                go={(n) => {
+                  T(n);
+                  resetFilters();
+                  window.scrollTo(0, 0);
+                }}
+              />
+            )}
+            {featured && !kidName && visible("hero") && (
               <Hero entries={showcase} play={play} inspect={inspect} />
             )}
             <div className="library" key={tab}>

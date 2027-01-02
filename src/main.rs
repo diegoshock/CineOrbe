@@ -2,6 +2,7 @@ mod accounts;
 mod catalog;
 mod editor;
 mod engine;
+mod family;
 mod ops;
 use accounts::User;
 use axum::Extension;
@@ -394,6 +395,7 @@ COMMIT;",
         .unwrap();
     accounts::init(&db().unwrap());
     catalog::init();
+    family::init();
 }
 #[tokio::main]
 async fn main() {
@@ -411,6 +413,7 @@ async fn main() {
             "/api/preferences",
             get(accounts::settings).post(accounts::save_settings),
         )
+        .route("/api/family", get(family::home).post(family::change))
         .route("/api/libraries", post(catalog::configure))
         .route("/api/candidates/{id}", post(editor::candidates))
         .route(

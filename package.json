@@ -1,6 +1,6 @@
 {
   "name": "cineorbe",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "tus películas, tu mundo, tus reglas",
   "scripts": {
     "test": "bash smoke.sh",

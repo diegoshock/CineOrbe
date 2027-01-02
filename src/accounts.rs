@@ -67,10 +67,10 @@ pub async fn protect(mut req: Request, next: axum::middleware::Next) -> Result<R
 pub async fn state(headers: HeaderMap) -> Result<Json<Value>, Error> {
     let db = db()?;
     let current = user(&headers)?.map(|u| u.id);
-    let mut q=db.prepare("SELECT p.id,p.name,a.folder,f.age,f.pin IS NOT NULL,coalesce(pref.avatar,0),p.id IN(SELECT id FROM factors) FROM profiles p LEFT JOIN accounts a USING(id) LEFT JOIN family f USING(id) LEFT JOIN preferences pref USING(id) ORDER BY p.id").map_err(|_|FAIL)?;
+    let mut q=db.prepare("SELECT p.id,p.name,a.folder,f.age,f.pin IS NOT NULL,coalesce(pref.avatar,0),p.id IN(SELECT id FROM factors),json_extract(pref.options,'$.photo') FROM profiles p LEFT JOIN accounts a USING(id) LEFT JOIN family f USING(id) LEFT JOIN preferences pref USING(id) ORDER BY p.id").map_err(|_|FAIL)?;
     let profiles=q.query_map([],|r|{
  let folder=r.get::<_,Option<String>>(2)?;
- Ok(json!({"mfa":r.get::<_,bool>(6)?,"id":r.get::<_,i64>(0)?,"name":r.get::<_,String>(1)?,"avatar":r.get::<_,i64>(5)?,"pin":r.get::<_,bool>(4)?,"limit":if current==Some(1){r.get::<_,Option<i64>>(3)?}else{None},"enabled":folder.is_some(),"folder":if current==Some(1){folder}else{None}}))
+ Ok(json!({"photo":r.get::<_,Option<String>>(7)?,"kids":current==Some(r.get::<_,i64>(0)?)&&r.get::<_,Option<i64>>(3)?.is_some_and(|age|age<=12),"mfa":r.get::<_,bool>(6)?,"id":r.get::<_,i64>(0)?,"name":r.get::<_,String>(1)?,"avatar":r.get::<_,i64>(5)?,"pin":r.get::<_,bool>(4)?,"limit":if current==Some(1){r.get::<_,Option<i64>>(3)?}else{None},"enabled":folder.is_some(),"folder":if current==Some(1){folder}else{None}}))
  }).map_err(|_|FAIL)?.collect::<Result<Vec<_>,_>>().map_err(|_|FAIL)?;
     Ok(Json(
         json!({"current":current,"keyRequired":env::var("CINEORBE_ENGINE").as_deref()==Ok("1"),"setup":profiles[0]["enabled"]==false,"profiles":profiles}),
@@ -402,7 +402,20 @@ pub async fn save_settings(
         .as_u64()
         .filter(|n| matches!(n, 80 | 100 | 125 | 150))
         .unwrap_or(100);
-    let options = json!({"audioLang":language("audioLang"),"subLang":sub,"cueSize":size,"yellow":data["yellow"]==true,"solid":data["solid"]==true,"order":order,"avatar":avatar,"color":color,"tv":data["tv"]==true,"autoplay":data["autoplay"]!=false,
+    let photo = data["photo"].as_str().unwrap_or("");
+    if !photo.is_empty() {
+        use base64::Engine;
+        if photo.len() > 48000 {
+            return Err(BAD);
+        }
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(photo.strip_prefix("data:image/jpeg;base64,").ok_or(BAD)?)
+            .map_err(|_| BAD)?;
+        if !bytes.starts_with(b"\xff\xd8\xff") || !bytes.ends_with(b"\xff\xd9") {
+            return Err(BAD);
+        }
+    }
+    let options = json!({"photo":photo,"audioLang":language("audioLang"),"subLang":sub,"cueSize":size,"yellow":data["yellow"]==true,"solid":data["solid"]==true,"order":order,"avatar":avatar,"color":color,"tv":data["tv"]==true,"autoplay":data["autoplay"]!=false,
     "hidden":(std::iter::once("hero").chain(rows).filter(|k|data["hidden"].as_array().is_some_and(|a|a.iter().any(|v|v==*k))).collect::<Vec<_>>())});
     db()?
         .execute(

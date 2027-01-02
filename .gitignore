@@ -5,3 +5,4 @@ media/
 data/
 .env
 cache/
+__pycache__/

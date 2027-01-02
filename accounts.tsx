@@ -4,6 +4,8 @@ import { Avatar } from "./experience";
 import React, { useState, useEffect, useRef } from "react";
 import { LogOut, Settings, Upload, ArrowRight, X } from "lucide-react";
 type Account = {
+  photo?: string;
+  kids: boolean;
   avatar: number;
   pin: boolean;
   mfa: boolean;
@@ -475,6 +477,7 @@ function Admin({
           </select>
         </label>
         <p>
+          Los perfiles con edad máxima de 12 años o menos usan Cineorbe Kids.
           Las cuentas limitadas solo ven esa carpeta y sus subcarpetas. Editar
           una cuenta cierra sus sesiones.
         </p>
@@ -493,6 +496,7 @@ export function Access({
     id: number,
     controls: React.ReactNode,
     open: () => void,
+    kidName: string,
   ) => React.ReactNode;
 }) {
   const [joining, join] = useState(false);
@@ -603,7 +607,7 @@ export function Access({
                         }}
                       />
                       <span>
-                        <Avatar n={p.avatar} />
+                        <Avatar n={p.avatar} photo={p.photo} />
                       </span>
                       <b>{p.name}</b>
                       {p.pin && <em>PIN</em>}
@@ -702,7 +706,12 @@ export function Access({
     <>
       {error && <div role="alert">{error}</div>}
       <React.Fragment key={version}>
-        {children(current, controls, open)}
+        {children(
+          current,
+          controls,
+          open,
+          profiles.find((p) => p.id === current && p.kids)?.name || "",
+        )}
       </React.Fragment>
       {admin && (
         <Admin

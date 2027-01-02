@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as playwright:
             "testsrc2=size=320x180", "-t", "12", "-c:v", "libvpx",
             "Demo.S01E02.webm"
         ], cwd=temp, check=True)
-        page.locator('input[type=file]').set_input_files(str(Path(temp)/"Demo.S01E02.webm"))
+        page.locator('.panel input[type=file]').set_input_files(str(Path(temp)/"Demo.S01E02.webm"))
         page.get_by_text("Demo.S01E02.webm · Importado").wait_for()
         page.locator('input[name=name]').fill("Ana")
         page.locator('input[name=pin]').fill("0123")

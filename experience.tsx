@@ -30,7 +30,8 @@ const icons = [
   Mountain,
   Headphones,
 ];
-export function Avatar({ n }: { n: number }) {
+export function Avatar({ n, photo }: { n: number; photo?: string }) {
+  if (photo) return <img className="customAvatar" alt="" src={photo} />;
   const Icon = icons[n] || Orbit;
   return <Icon aria-hidden size={24} />;
 }
@@ -53,6 +54,7 @@ function ink(hex: string) {
 const defaults = {
   order: Object.keys(sections) as (keyof typeof sections)[],
   avatar: 0,
+  photo: "",
   color: "#dc143c",
   hidden: [] as string[],
   tv: false,
@@ -219,7 +221,7 @@ function Preferences({
           ref.current?.showModal();
         }}
       >
-        <Avatar n={options.avatar} />
+        <Avatar n={options.avatar} photo={options.photo} />
       </button>
       <dialog
         className="prefs"
@@ -257,12 +259,62 @@ function Preferences({
               key={n}
               aria-label={"Avatar " + (n + 1)}
               aria-pressed={form.avatar === n}
-              onClick={() => patch({ avatar: n })}
+              onClick={() => patch({ avatar: n, photo: "" })}
             >
               <Avatar n={n} />
             </button>
           ))}
         </div>
+        <details className="portrait">
+          <summary>Foto personalizada</summary>
+          <p>
+            La foto será visible en la pantalla de acceso. Elige un icono para
+            retirarla.
+          </p>
+          {form.photo && <Avatar n={form.avatar} photo={form.photo} />}
+          <label>
+            Elegir foto
+            <input
+              accept="image/jpeg,image/png,image/webp"
+              type="file"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (!f) return;
+                try {
+                  if (
+                    f.size > 8000000 ||
+                    !["image/jpeg", "image/png", "image/webp"].includes(f.type)
+                  )
+                    throw Error();
+                  const img = await createImageBitmap(f);
+                  const side = Math.min(img.width, img.height);
+                  const canvas = document.createElement("canvas");
+                  canvas.width = canvas.height = 144;
+                  canvas
+                    .getContext("2d")!
+                    .drawImage(
+                      img,
+                      (img.width - side) / 2,
+                      (img.height - side) / 2,
+                      side,
+                      side,
+                      0,
+                      0,
+                      144,
+                      144,
+                    );
+                  img.close();
+                  const photo = canvas.toDataURL("image/jpeg", 0.85);
+                  if (ref.current?.open) set((old) => ({ ...old, photo }));
+                  fail("");
+                } catch {
+                  fail("Elige un JPEG, PNG o WebP de hasta 8 MB.");
+                }
+              }}
+            />
+          </label>
+        </details>
         <h3>Color de acento</h3>
         <div className="choices">
           {Object.entries({

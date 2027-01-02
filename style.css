@@ -2626,3 +2626,238 @@ main:has(.musicDock:not([hidden])) {
   font-size: 0.84rem;
   opacity: 0.78;
 }
+.familyBell {
+  position: relative;
+}
+.familyBell b {
+  position: absolute;
+  top: -5px;
+  right: -4px;
+  min-width: 20px;
+  border-radius: 16px;
+  padding: 3px;
+  color: var(--ink);
+  background: var(--red);
+  font-size: 11px;
+}
+.customAvatar {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+.person .customAvatar {
+  max-width: 80px;
+  max-height: 80px;
+}
+.tools button:has(> .customAvatar) {
+  padding: 0;
+  aspect-ratio: 1;
+}
+.portrait {
+  margin-block: 16px;
+}
+.portrait .customAvatar {
+  width: 72px;
+  height: 72px;
+  border-radius: 24px;
+}
+.portrait input {
+  max-width: 100%;
+}
+.familyPanel {
+  width: min(660px, 94vw);
+  padding: clamp(18px, 4vw, 36px);
+  max-height: 90dvh;
+  overflow: auto;
+  background:
+    linear-gradient(
+      140deg,
+      color-mix(in srgb, var(--red) 15%, transparent),
+      transparent 50%
+    ),
+    #13131adb;
+  backdrop-filter: blur(36px) saturate(150%);
+  border: 1px solid #ffffff42;
+  border-radius: 30px;
+  color: white;
+  text-align: left;
+  white-space: normal;
+}
+.familyPanel h2 {
+  margin: 6px 0 18px;
+  font-size: 32px;
+}
+.familyPanel p,
+.familyPanel time {
+  color: #c7c6d1;
+  font-size: 14px;
+  display: block;
+  margin: 8px 0;
+  line-height: 1.5;
+}
+.familyTabs,
+.familyLine,
+.familyActions,
+.familyPanel form,
+.familyStats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.familyLine {
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+}
+.familyPanel button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-height: 42px;
+}
+.familyTabs {
+  padding: 5px;
+  background: #ffffff0d;
+  border: var(--border);
+  border-radius: 24px;
+  margin-bottom: 24px;
+}
+.familyTabs button {
+  flex: 1;
+  padding: 9px;
+  background: transparent;
+  border: 0;
+  font-size: 14px;
+}
+.familyTabs button[aria-pressed="true"] {
+  background: var(--red);
+  color: var(--ink);
+}
+.familyRow,
+.familyStats > div {
+  margin: 10px 0;
+  padding: 16px;
+  border-radius: 20px;
+  background: #ffffff0c;
+  border: var(--border);
+  overflow-wrap: anywhere;
+}
+.familyRow > i {
+  display: inline-block;
+  margin-right: 10px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--red);
+}
+.familyPanel :is(input, select) {
+  max-width: 100%;
+  min-width: 0;
+  flex: 1;
+}
+.familyPanel input {
+  flex: 2;
+}
+.familyStats > div {
+  flex: 1;
+  text-align: center;
+  font-size: 13px;
+}
+.familyStats b {
+  display: block;
+  font-size: 26px;
+}
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  align-items: end;
+  min-height: 120px;
+  text-align: center;
+  font-size: 11px;
+  color: #ddd;
+}
+.week i {
+  display: block;
+  width: 52%;
+  background: linear-gradient(#fff6, transparent), var(--red);
+  border-radius: 9px;
+  margin: 6px auto;
+}
+.familyPanel .historyItem {
+  width: 100%;
+  text-align: left;
+}
+.kidsHome {
+  border-radius: 36px;
+  padding: clamp(20px, 4vw, 48px);
+  margin: 20px 0;
+  background:
+    radial-gradient(ellipse at 88% 0, #6c318d77, transparent 65%),
+    linear-gradient(140deg, #dc143c30, #151125);
+  border: var(--border);
+}
+.kidsHome h1 {
+  font-size: clamp(36px, 6vw, 76px);
+  margin: 16px 0 0;
+  overflow-wrap: anywhere;
+}
+.kidsHome p {
+  font-size: 21px;
+  margin: 8px 0 26px;
+}
+.kidsHome > div {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+}
+.kidsHome button {
+  min-height: 126px;
+  background: linear-gradient(135deg, #ff4769, #aa103b);
+  flex-direction: column;
+  border-radius: 26px;
+  border: 1px solid #ffffff54;
+  font-weight: 700;
+  font-size: 17px;
+  color: white;
+}
+.kidsHome button:nth-child(2) {
+  background: linear-gradient(135deg, #9554ff, #5433b4);
+}
+.kidsHome button:nth-child(3) {
+  background: linear-gradient(135deg, #098cad, #175491);
+}
+.kidsHome button:nth-child(4) {
+  background: linear-gradient(135deg, #138a75, #05635b);
+}
+@media (max-width: 660px) {
+  .kidsHome > div,
+  .familyTabs {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .kidsHome button {
+    padding: 8px;
+    font-size: 15px;
+    min-height: 105px;
+  }
+  .familyPanel form > * {
+    flex-basis: 100% !important;
+  }
+  .familyPanel .familyStats > div {
+    font-size: 11px;
+    padding: 10px 4px;
+  }
+  .familyPanel .familyRow {
+    padding: 10px;
+  }
+  .week {
+    font-size: 10px;
+  }
+}
+@media (max-width: 420px) {
+  header > strong {
+    font-size: 0;
+    gap: 0;
+  }
+}

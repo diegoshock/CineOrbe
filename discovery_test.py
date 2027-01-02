@@ -260,9 +260,10 @@ def test(pw):
         server.wait()
 
 
-with tempfile.TemporaryDirectory() as d, sync_playwright() as pw:
-    try:
-        os.chdir(d)
-        test(pw)
-    finally:
-        os.chdir(root)
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as d, sync_playwright() as pw:
+        try:
+            os.chdir(d)
+            test(pw)
+        finally:
+            os.chdir(root)

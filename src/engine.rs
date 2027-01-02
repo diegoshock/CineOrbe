@@ -57,6 +57,13 @@ pub async fn heartbeat(
     let key = (u.id, client.to_owned());
     let mut live = LIVE.lock().unwrap();
     live.retain(|_, (t, _)| t.elapsed().as_secs() < 20);
+    let elapsed = live
+        .get(&key)
+        .filter(|(at, last)| {
+            last["id"] == id && last["paused"] == false && at.elapsed().as_secs() < 12
+        })
+        .map(|(at, _)| at.elapsed().as_secs_f64())
+        .unwrap_or_default();
     if data["stop"] == true {
         live.remove(&key);
         return Ok(());
@@ -69,6 +76,12 @@ pub async fn heartbeat(
         .filter(|s| matches!(*s, "Direct Play" | "Direct Stream" | "HLS" | "Adaptativa"))
         .ok_or(BAD)?;
     live.insert(key,(Instant::now(),json!({"id":id,"seconds":data["seconds"].as_f64().unwrap_or_default(),"mode":mode,"paused":data["paused"]==true,"height":data["height"].as_u64().unwrap_or_default()})));
+    drop(live);
+    if elapsed > 0.0
+        && let Ok(c) = db()
+    {
+        let _=c.execute("INSERT INTO activity VALUES(?,date('now'),?) ON CONFLICT(profile,day) DO UPDATE SET seconds=seconds+excluded.seconds",rusqlite::params![u.id,elapsed]);
+    }
     Ok(())
 }
 pub fn sessions(c: &Connection) -> Vec<Value> {
