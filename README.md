@@ -1,5 +1,7 @@
 # Cineorbe · Docker Engine
 
+[Probar Cineorbe 3.0 beta 1 en paralelo y consultar el alcance de las fases](BETA.md)
+
 Tus películas, tu mundo, tus reglas.
 
 Servidor multimedia doméstico con interfaz web en español. Una imagen contiene la API Rust/Axum, la aplicación React, SQLite, el indexador, Python, FFprobe y FFmpeg. El navegador se conecta al servidor por la red. Los vídeos permanecen en las carpetas compartidas del NAS.

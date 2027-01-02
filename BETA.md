@@ -1,0 +1,52 @@
+# Cineorbe 3.0 beta 1
+
+La imagen pública `ghcr.io/diegoshock/cineorbe:engine-3.0-beta.1` agrupa avances de 1.9 a 3.0. La plantilla normal sigue en 1.8. Esta beta se distribuye para pruebas en una red doméstica de confianza.
+
+## Probar en paralelo en Unraid
+
+```bash
+curl -fL https://raw.githubusercontent.com/diegoshock/CineOrbe/docker-engine/unraid/my-Cineorbe-Beta.xml -o /boot/config/plugins/dockerMan/templates-user/my-Cineorbe-Beta.xml
+```
+
+1. En Docker → Add Container elige Cineorbe-Beta y comprueba que 18474 esté disponible.
+2. Conserva los directorios separados en `/mnt/cache/appdata/cineorbe-beta/{config,cache}`. Nunca montes el mismo directorio de configuración en dos servidores. La plantilla monta Peliculas, Series y Musica desde `/mnt/user/MultiMedia` en solo lectura. Dos indexadores simultáneos aumentan la carga del NAS.
+3. Pulsa Apply y consulta la clave inicial con `docker exec Cineorbe-Beta cat /config/setup-key`. Abre `http://IP_DEL_NAS:18474`. La prueba paralela crea una biblioteca independiente. Para ensayar una migración con tus perfiles, copia la configuración de 1.8 con ambos servidores detenidos a la carpeta beta vacía y conserva una copia de seguridad sin modificar.
+4. Para terminar la prueba, detén Cineorbe-Beta. La instalación anterior conserva el puerto 18473. No montes la configuración migrada en la versión anterior.
+
+## Funciones y alcance
+
+| Fase | Prueba recomendada | Límites de esta entrega |
+| --- | --- | --- |
+| 1.9 | Administración avisa de bibliotecas desconectadas y discos con menos de un 10 % libre. El reproductor limita el búfer de HLS.js. | Medir CPU y RAM con carga real en el NAS. |
+| 2.0 | Activa el fondo cinematográfico y prueba transiciones con movimiento reducido. | Es una evolución de la interfaz web. |
+| 2.1 | Actualiza una ficha con TMDB y consulta personajes, reparto y filmografía local. Los resultados repetidos con el mismo ID se deduplican. | Los empates siguen requiriendo selección manual. |
+| 2.2 | Prueba capítulos numerados, cabecera, opening credits y créditos finales, previsualizaciones y HLS adaptativo. | La detección usa capítulos etiquetados o marcas manuales. Falta reconocer secuencias audiovisuales sin etiquetas. |
+| 2.3 | Abre Conexiones externas y pulsa Comprobar servicios. | Consultas de estado, colas e indexadores. No se envían solicitudes a gestores de descargas. |
+| 2.4 | Selecciona auto, h264_qsv, h264_nvenc, h264_vaapi o libx264 en ENCODER. Para Intel y AMD comparte el dispositivo y ajusta DRI_DEVICE si procede. | La detección prueba una codificación. Se verificó el respaldo por CPU. Faltan GPU físicas, HDR y pruebas de rendimiento. |
+| 2.5 | En Android TV abre el cliente y activa el modo TV en Personalizar. Prueba flechas, selección, retroceso y avance. | Requiere WebView instalado y actualizado. Falta prueba con mando físico. |
+| 2.6 | En la ficha del administrador abre Ver sin conexión. El original queda fuera de las restricciones del servidor al descargarlo. | Usa formatos compatibles con el dispositivo. El modo sin conexión web requiere una visita anterior con HTTPS y permite abrir un archivo ya guardado. |
+| 2.7 | Abre el mismo vídeo en dos perfiles. En Ver juntos crea la sala y pasa el código al invitado. | El anfitrión controla pausa y posición. Consulta cada 1,5 s, caducidad tras 30 s sin actualizaciones. Los perfiles con límite de edad solo se unen a títulos autorizados. Las recomendaciones por perfil siguen disponibles. |
+| 2.8 | Ajusta la opacidad del vidrio del 5 al 35 %, el color y las filas del inicio. | El fondo utiliza arte del catálogo. |
+| 2.9 | Consulta sesiones, estadísticas, mantenimiento y exporta los 80 eventos recientes en JSON. | El registro puede contener nombres o rutas privadas. |
+| 3.0 | Verifica actualización y restauración en contenedores aislados. | Quedan pruebas de larga duración y revisión completa de seguridad antes de declarar estable. |
+
+## Integraciones
+
+En las opciones avanzadas de la plantilla rellena los pares de variables con prefijo RADARR, SONARR, BAZARR o PROWLARR y sufijos _URL y _API_KEY. Usa direcciones base de confianza sin /api, preferiblemente HTTPS. El servidor envía la clave en X-Api-Key y rechaza redirecciones. Solo el administrador consulta el estado. Docker y el XML local pueden conservar las claves en texto legible para el administrador del NAS. No publiques la plantilla cumplimentada.
+
+## Clientes experimentales
+
+En [GitHub Actions](https://github.com/diegoshock/CineOrbe/actions/workflows/clients.yml) descarga los artefactos de una compilación correcta. Los clientes muestran la interfaz web del servidor e incorporan reproducción local nativa. La app debe permanecer abierta durante las descargas. Los archivos guardados no se eliminan al cerrar sesión. Usa un dispositivo de confianza.
+
+- Android y TV comparten APK de depuración. Admite HTTPS o HTTP con IP privada IPv4 en la red local. Los datos por HTTP viajan sin cifrar. Para compilar usa Java 17, SDK 35 y `gradle -p clients/android assembleDebug` con Gradle 8.9. Las claves de depuración pueden cambiar entre compilaciones.
+- iOS requiere HTTPS y certificado válido. Descomprime el archivo del simulador en un Mac y usa `xcrun simctl install booted Cineorbe.app` con un simulador iniciado. Para un iPhone real, ejecuta `xcodegen generate` en clients/ios, abre el proyecto en Xcode y configura el equipo de firma y un identificador propio. No se incluye IPA firmada.
+
+## Validación reproducible
+
+Tras `npm ci`, `npm run build` y `cargo build --locked`, ejecuta los scripts Python por separado con Playwright, Chromium y FFmpeg. Las pruebas locales del servidor usan 127.0.0.1:8080.
+
+- `rooms_test.py` prueba pausa, salto, reanudación y cierre en dos sesiones. `family_test.py` prueba permisos y aislamiento.
+- `offline_test.py` prueba reproducción web sin red. `integrations_test.py` simula cuatro servicios y una redirección.
+- `scale_test.py` usa 5.000 títulos y 32 consultas simultáneas con ETag. No simula 32 transcodificaciones.
+- `security_test.py` requiere PyOTP. Ejecuta también `npm audit --omit=dev` y `cargo clippy --locked -- -D warnings`. Estas comprobaciones no cubren todas las dependencias del sistema y del servidor.
+- Con las dos imágenes descargadas, ejecuta `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-1.8 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-3.0-beta.1 python3 unraid/engine_test.py`.
