@@ -133,14 +133,14 @@ public final class Main extends Activity {
                 String cookie = CookieManager.getInstance().getCookie(url);
                 if(cookie==null)return;
                 // Use a dedicated request without automatic redirects or a persisted cookie in DownloadManager.
-                new Thread(()->save(url,cookie,mime)).start();
+                new Thread(()->save(url,cookie)).start();
             }).show();
         });
         setContentView(web);
         web.loadUrl(server.toString());
         web.requestFocus();
     }
-    private void save(String url,String cookie,String mime) {
+    private void save(String url,String cookie) {
         java.net.HttpURLConnection conn=null;
         java.io.File file=null;
         try{
