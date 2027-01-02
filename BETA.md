@@ -1,16 +1,16 @@
-# Cineorbe 3.0 beta 3
+# Cineorbe 3.0 beta 4
 
-La imagen pública `ghcr.io/diegoshock/cineorbe:engine-3.0-beta.3` agrupa avances de 1.9 a 3.0. La plantilla normal sigue en 1.8. Esta beta se distribuye para pruebas en una red doméstica de confianza.
+La imagen pública `ghcr.io/diegoshock/cineorbe:engine-3.0-beta.4` agrupa avances de 1.9 a 3.0. La plantilla normal sigue en 1.8. Esta beta se distribuye para pruebas en una red doméstica de confianza.
 
 ## Actualizar una beta existente
 
 Desde la consola de Unraid descarga la nueva imagen.
 
 ```bash
-docker pull ghcr.io/diegoshock/cineorbe:engine-3.0-beta.3
+docker pull ghcr.io/diegoshock/cineorbe:engine-3.0-beta.4
 ```
 
-Detén Cineorbe-Beta y respalda el directorio de configuración. En **Docker → Cineorbe-Beta → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-3.0-beta.3` y pulsa **Apply**. Conserva tus montajes, puerto, dispositivos y claves. No sobrescribas la plantilla personalizada con el XML de fábrica. Puedes añadir individualmente las cuatro variables opcionales descritas en Integraciones.
+Detén Cineorbe-Beta y respalda el directorio de configuración. En **Docker → Cineorbe-Beta → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-3.0-beta.4` y pulsa **Apply**. Conserva tus montajes, puerto, dispositivos y claves. No sobrescribas la plantilla personalizada con el XML de fábrica. Puedes añadir individualmente las cuatro variables opcionales descritas en Integraciones.
 
 Comprueba la imagen activa y la salud del contenedor después de arrancar.
 
@@ -31,10 +31,11 @@ curl -fL https://raw.githubusercontent.com/diegoshock/CineOrbe/docker-engine/unr
 
 ## Carátulas de películas y series
 
-1. En [Ajustes de API de TMDB](https://www.themoviedb.org/settings/api) copia el **API Read Access Token**. En Unraid, abre Docker → Cineorbe-Beta → Edit y pega el token sin el prefijo Bearer en la variable `TMDB_TOKEN`. En plantillas anteriores puede aparecer como TMDB en la vista avanzada. Conserva Bridge y tu puerto actual. Pulsa Apply. No compartas el XML personalizado ni capturas que expongan la credencial.
-2. Cineorbe vuelve a analizar las fichas al pasar a esta versión y al activar el token. Para reintentar después de un fallo o cambiar un token existente, usa **Administración → Actualizar fichas**. El indicador de token solo confirma que se configuró un valor.
-3. TMDB recibe las consultas de títulos, años e identificadores. Los archivos permanecen en el NAS. Las bibliotecas de tipo Personal se excluyen. Se respetan los pósteres cargados manualmente. Entre las imágenes automáticas se prioriza TMDB y, si falta, se usa el JPG local disponible. Para películas y series ya no se genera un póster a partir de un fotograma.
-4. Si hay varias coincidencias, abre la ficha y utiliza **Identificar en TMDB** o introduce un ID como `tt0133093` o `tmdb:603` en Créditos y archivo. Los identificadores de IMDb se resuelven mediante TMDB. Un vídeo ilegible puede recibir carátula, pero su reproducción seguirá dependiendo del estado del archivo.
+1. Abre **Administración → Bibliotecas** y despliega la biblioteca de películas. Selecciona **Proveedor de carátulas** y **País de las carátulas**, pulsa **Guardar** y repite en Series. Guardar inicia la actualización cuando cambia el proveedor o el país. Para reintentar, pulsa **Actualizar fichas**. Las bibliotecas existentes conservan su configuración anterior hasta que elijas un proveedor.
+2. **Automático** consulta el catálogo de Apple para el país elegido y recurre a Cinemeta si no encuentra una imagen adecuada. No necesitas cuenta ni clave. La disponibilidad depende del catálogo y el país no garantiza que el texto del póster tenga un idioma concreto.
+3. **Apple** usa solo el catálogo regional. **Cinemeta** usa identificadores de IMDb y portadas internacionales de MetaHub. **Solo archivos locales** evita las consultas externas de carátulas. Si ya configuraste un token de lectura en `TMDB_TOKEN`, también puedes elegir TMDB.
+4. Para corregir una coincidencia, abre la ficha, **Editar ficha e imágenes → Buscar coincidencias** y selecciona el título correcto. Las imágenes personalizadas siguen teniendo prioridad. Puedes usar un ID de IMDb como `tt0133093` en modo Automático o Cinemeta. Si cambias de proveedor, borra identificadores manuales incompatibles.
+5. Los proveedores reciben consultas de títulos o identificadores y la preferencia regional. Los vídeos permanecen en el NAS. Las bibliotecas de tipo Personal se excluyen. Los resultados de búsquedas automáticas y las imágenes compartidas por episodios se reutilizan durante 24 horas.
 
 La beta 3 retira la sección de música y excluye las pistas de audio del catálogo. Si tu instalación conserva el montaje /media/Musica, puedes quitarlo desde Edit. No borres el directorio del NAS.
 
@@ -72,13 +73,16 @@ En [GitHub Actions](https://github.com/diegoshock/CineOrbe/actions/workflows/cli
 
 ## Validación reproducible
 
+`python3 provider_test.py` usa datos simulados sin red. `python3 provider_live_test.py` es una prueba voluntaria con Chromium y proveedores reales. Envía nombres públicos de prueba desde un catálogo temporal y necesita acceso a Internet. Los resultados de los catálogos externos pueden cambiar.
+
+
 Tras `npm ci`, `npm run build` y `cargo build --locked`, ejecuta los scripts Python por separado con Playwright, Chromium y FFmpeg. Las pruebas locales del servidor usan 127.0.0.1:8080.
 
 - `rooms_test.py` prueba pausa, salto, reanudación y cierre en dos sesiones. `family_test.py` prueba permisos y aislamiento.
 - `offline_test.py` prueba reproducción web sin red. `integrations_test.py` simula cuatro servicios y una redirección.
 - `scale_test.py` usa 5.000 títulos y 32 consultas simultáneas con ETag. No simula 32 transcodificaciones.
 - `security_test.py` requiere PyOTP. Ejecuta también `npm audit --omit=dev` y `cargo clippy --locked -- -D warnings`. Estas comprobaciones no cubren todas las dependencias del sistema y del servidor.
-- Con las dos imágenes descargadas, ejecuta `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-3.0-beta.2 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-3.0-beta.3 python3 unraid/engine_test.py`.
+- Con las dos imágenes descargadas, ejecuta `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-3.0-beta.3 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-3.0-beta.4 python3 unraid/engine_test.py`.
 
 ## Detectar introducciones sin capítulos
 
