@@ -1,16 +1,24 @@
-# Cineorbe 3.0 beta 4
+# Cineorbe 3.0 beta 5
 
-La imagen pública `ghcr.io/diegoshock/cineorbe:engine-3.0-beta.4` agrupa avances de 1.9 a 3.0. La plantilla normal sigue en 1.8. Esta beta se distribuye para pruebas en una red doméstica de confianza.
+La imagen pública `ghcr.io/diegoshock/cineorbe:engine-3.0-beta.5` agrupa avances de 1.9 a 3.0. La plantilla normal sigue en 1.8. Esta beta se distribuye para pruebas en una red doméstica de confianza.
+
+## Carátulas y escaneo en beta 5
+
+La búsqueda automática en Apple y Cinemeta comprueba el título y, si está disponible, el año. Si hay varias coincidencias, revisa la ficha manualmente. Si el proveedor falla, Cineorbe conserva la carátula anterior cuando corresponde al mismo título y reintenta en el primer escaneo tras 15, 30, 60, 120 y finalmente 240 minutos entre intentos.
+
+En **Administración → Reintentar carátulas pendientes** puedes adelantar el reintento e incluir búsquedas sin coincidencias. Los archivos sin cambios con datos técnicos válidos reutilizan el análisis de FFprobe.
 
 ## Actualizar una beta existente
+
+Para recibir las próximas betas verificadas mediante el actualizador de Unraid puedes usar `ghcr.io/diegoshock/cineorbe:beta` en **Repository**. La plantilla usa la versión fija indicada abajo.
 
 Desde la consola de Unraid descarga la nueva imagen.
 
 ```bash
-docker pull ghcr.io/diegoshock/cineorbe:engine-3.0-beta.4
+docker pull ghcr.io/diegoshock/cineorbe:engine-3.0-beta.5
 ```
 
-Detén Cineorbe-Beta y respalda el directorio de configuración. En **Docker → Cineorbe-Beta → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-3.0-beta.4` y pulsa **Apply**. Conserva tus montajes, puerto, dispositivos y claves. No sobrescribas la plantilla personalizada con el XML de fábrica. Puedes añadir individualmente las cuatro variables opcionales descritas en Integraciones.
+Detén Cineorbe-Beta y respalda el directorio de configuración. En **Docker → Cineorbe-Beta → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-3.0-beta.5` y pulsa **Apply**. Conserva tus montajes, puerto, dispositivos y claves. No sobrescribas la plantilla personalizada con el XML de fábrica. Puedes añadir individualmente las cuatro variables opcionales descritas en Integraciones.
 
 Comprueba la imagen activa y la salud del contenedor después de arrancar.
 
@@ -82,7 +90,7 @@ Tras `npm ci`, `npm run build` y `cargo build --locked`, ejecuta los scripts Pyt
 - `offline_test.py` prueba reproducción web sin red. `integrations_test.py` simula cuatro servicios y una redirección.
 - `scale_test.py` usa 5.000 títulos y 32 consultas simultáneas con ETag. No simula 32 transcodificaciones.
 - `security_test.py` requiere PyOTP. Ejecuta también `npm audit --omit=dev` y `cargo clippy --locked -- -D warnings`. Estas comprobaciones no cubren todas las dependencias del sistema y del servidor.
-- Con las dos imágenes descargadas, ejecuta `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-3.0-beta.3 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-3.0-beta.4 python3 unraid/engine_test.py`.
+- Con las dos imágenes descargadas, ejecuta `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-3.0-beta.4 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-3.0-beta.5 python3 unraid/engine_test.py`.
 
 ## Detectar introducciones sin capítulos
 

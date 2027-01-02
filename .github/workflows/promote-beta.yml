@@ -1,0 +1,33 @@
+name: Actualizar canal beta
+on:
+  push:
+    branches: [docker-engine]
+    paths: [.github/beta-image]
+permissions:
+  contents: read
+  packages: write
+concurrency: promote-beta
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Publicar la imagen verificada sin reconstruirla
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          image=ghcr.io/diegoshock/cineorbe
+          version=$(head -n1 .github/beta-image)
+          digest=$(sed -n '2p' .github/beta-image)
+          [[ "$version" =~ ^engine-[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          inspect_digest() {
+            docker buildx imagetools inspect "$image:$1" | awk '$1=="Digest:" && !seen++ {print $2}'
+          }
+          test "$(inspect_digest "$version")" = "$digest"
+          docker buildx imagetools create --prefer-index=false --tag "$image:beta" "$image@$digest"
+          test "$(inspect_digest beta)" = "$digest"
