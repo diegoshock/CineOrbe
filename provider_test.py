@@ -58,7 +58,11 @@ def scan(name, provider, kind):
 with tempfile.TemporaryDirectory() as tmp, patch(
     "urllib.request.urlopen", side_effect=response
 ) as network, patch.object(
-    subprocess, "check_output", return_value=b'{"streams":[],"format":{}}'
+    subprocess,
+    "check_output",
+    return_value=b'{"streams":[{"codec_type":"video","codec_name":"h264"}],"format":{"duration":"N/A"}}',
+) as probe, patch.object(
+    subprocess, "run"
 ):
     here = Path.cwd()
     try:
@@ -71,6 +75,22 @@ with tempfile.TemporaryDirectory() as tmp, patch(
         assert scan("world", "cinemeta", "movie")["identity"] == "tt1234567"
         network.side_effect = OSError()
         assert scan("world", "cinemeta", "movie")["posterSource"] == "Cinemeta"
+        assert scan("world", "cinemeta", "movie")["retryCount"] == 2
+        network.side_effect = response
+        recovered = scan("world", "cinemeta", "movie")
+        assert recovered["matched"] and "retryAt" not in recovered
+        network.side_effect = lambda *_a, **_kw: io.BytesIO(
+            b'{"metas":[{"id":"tt1234567","name":"Sol","type":"movie","releaseInfo":"2020"}]}'
+        )
+        for cache in Path("data/assets").glob("lookup-*.cache"):
+            cache.unlink()
+        wrong = scan("collision", "cinemeta", "movie")
+        assert not wrong["matched"] and "retryAt" not in wrong
+        with patch.dict(os.environ, REUSE_PROBE="1"):
+            before = probe.call_count
+            for _ in range(2):
+                scan("a" * 64, "local", "movie")
+            assert probe.call_count == before + 1
         print("Regional artwork, fallback cache, personal and offline isolation OK")
     finally:
         os.chdir(here)

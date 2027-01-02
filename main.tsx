@@ -90,6 +90,7 @@ export type Item = {
     hdr?: string;
     width?: number;
     review?: string;
+    retryAt?: number;
     height?: number;
     audio: string[];
     overview?: string;
@@ -1182,9 +1183,12 @@ function TitleSheet({
             )}
             {m?.matched === false && (
               <p>
-                {m.review === "ambiguo"
-                  ? "Hay varias coincidencias. Selecciona el título correcto en el editor."
-                  : "No se encontró una carátula. Prueba a identificar el título desde el editor."}
+                {m.retryAt
+                  ? "Proveedor no disponible. Se reintentará en el primer análisis a partir de " +
+                    new Date(m.retryAt * 1000).toLocaleString("es")
+                  : m.review === "ambiguo"
+                    ? "Hay varias coincidencias. Selecciona el título correcto en el editor."
+                    : "No se encontró una carátula. Prueba a identificar el título desde el editor."}
               </p>
             )}
           </details>

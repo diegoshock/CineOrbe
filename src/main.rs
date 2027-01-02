@@ -282,6 +282,8 @@ async fn rescan(Extension(u): Extension<User>, Json(data): Json<Value>) -> Resul
     u.admin()?;
     if data["metadata"] == true {
         catalog::refresh();
+    } else if data["retry"] == true {
+        catalog::retry_missing();
     }
     SCAN.notify_one();
     Ok(())

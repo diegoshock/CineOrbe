@@ -527,6 +527,20 @@ function Admin({
       >
         Actualizar fichas
       </button>
+      <button
+        disabled={stats?.scanning}
+        onClick={() =>
+          request("scan", { retry: true })
+            .then(() =>
+              R([
+                "Revisando solo las identificaciones pendientes y los archivos nuevos o modificados.",
+              ]),
+            )
+            .catch((e) => R([String(e)]))
+        }
+      >
+        Reintentar carátulas pendientes
+      </button>
       <div role="status">
         {report.map((r, i) => (
           <p key={i}>{r}</p>

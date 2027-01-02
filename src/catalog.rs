@@ -4,6 +4,7 @@ use rusqlite::params;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 pub static SCANNING: AtomicBool = AtomicBool::new(false);
+static RETRY: AtomicBool = AtomicBool::new(false);
 static REFRESH: AtomicBool = AtomicBool::new(false);
 
 pub fn init() {
@@ -71,9 +72,16 @@ fn inventory() -> Result<Inventory, Box<dyn std::error::Error + Send + Sync>> {
 
     let mut pending = vec![];
     let refresh = REFRESH.swap(false, Ordering::Relaxed);
+    let retry = RETRY.swap(false, Ordering::Relaxed);
     let known = db
-        .prepare("SELECT id,stamp FROM catalog WHERE metadata IS NOT NULL")?
-        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .prepare(
+            "SELECT id,stamp FROM catalog WHERE metadata IS NOT NULL AND stamp IS NOT NULL
+          AND coalesce(json_extract(metadata,'$.retryAt'), 9223372036854775807)>unixepoch()
+          AND NOT (?1 AND coalesce(json_extract(metadata,'$.matched'),1)=0)",
+        )?
+        .query_map([retry], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?
         .collect::<rusqlite::Result<HashMap<_, _>>>()?;
     let settings=db.prepare("SELECT root,kind,coalesce(locale,'es-ES'),coalesce(provider,'legacy') FROM libraries LEFT JOIN locales USING(root) LEFT JOIN providers USING(root)")?.query_map([],|r|Ok((r.get::<_,String>(0)?,(r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?))))?.collect::<rusqlite::Result<HashMap<_,_>>>()?;
     let overrides = db
@@ -237,6 +245,7 @@ pub async fn run() {
                     }
                     let mut command = Command::new("python3");
                     command
+                        .env("REUSE_PROBE", "1")
                         .env("POSTER_PROVIDER", provider)
                         .env("LIBRARY_KIND", kind)
                         .env("LOCALE", locale)
@@ -262,7 +271,7 @@ pub async fn run() {
                     if db()
                         .and_then(|c| {
                             c.execute(
-                                "UPDATE catalog SET metadata=?,poster=?,stamp=? WHERE id=?",
+                                "UPDATE catalog SET metadata=?1,poster=?2,stamp=?3 WHERE id=?4 AND (metadata IS NOT ?1 OR poster IS NOT ?2 OR stamp IS NOT ?3)",
                                 params![meta, poster, stamp, id],
                             )
                             .map_err(|_| FAIL)
@@ -487,6 +496,9 @@ pub async fn favorite(
         )
         .map_err(|_| FAIL)?;
     Ok(())
+}
+pub fn retry_missing() {
+    RETRY.store(true, Ordering::Relaxed);
 }
 pub fn refresh() {
     REFRESH.store(true, Ordering::Relaxed);

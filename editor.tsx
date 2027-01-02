@@ -359,7 +359,15 @@ export function Review({
       },
       {
         label: "Revisar identificación",
-        rows: films.filter((i) => i.meta?.matched === false),
+        rows: films.filter((i) => i.meta?.matched === false && !i.meta.retryAt),
+      },
+      {
+        label: "Proveedor no disponible",
+        rows: films.filter((i) => i.meta?.retryAt),
+      },
+      {
+        label: "Vídeo ilegible",
+        rows: films.filter((i) => i.meta?.probeFailed),
       },
       { label: "Sin carátula", rows: films.filter((i) => !i.poster) },
       { label: "Sin fondo", rows: films.filter((i) => !i.meta?.backdrop) },

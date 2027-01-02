@@ -9,7 +9,7 @@ import tempfile
 import time
 from playwright.sync_api import sync_playwright
 
-IMAGE = os.getenv("TEST_IMAGE", "cineorbe:engine-3.0-beta.4")
+IMAGE = os.getenv("TEST_IMAGE", "cineorbe:engine-3.0-beta.5")
 FIRST_IMAGE = os.getenv("UPGRADE_FROM", IMAGE)
 
 
@@ -81,7 +81,7 @@ def test(root, browser):
                 assert api.post(url+"/api/upload/blocked.mp4",data="test").status==403
                 if not first:
                     diag=api.get(url+"/api/operations").json()
-                    assert diag["version"]=="3.0.0-beta.4" and diag["readonly"]
+                    assert diag["version"]=="3.0.0-beta.5" and diag["readonly"]
                     assert diag["inventory"]["files"]==7
                     tag=api.get(url+"/api/library").headers["etag"]
                     assert api.get(url+"/api/library",headers={"If-None-Match":tag}).status==304

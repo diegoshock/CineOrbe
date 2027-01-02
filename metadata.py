@@ -8,6 +8,8 @@ import subprocess
 import sys
 import urllib.parse
 import urllib.request
+import http.client
+import math
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -29,7 +31,10 @@ def api(path, **params):
         "tmdb-" + hashlib.sha256(url.encode()).hexdigest() + ".cache"
     )
     if cache.is_file() and time.time() - cache.stat().st_mtime < 86400:
-        return json.loads(cache.read_bytes())
+        try:
+            return json.loads(cache.read_bytes())
+        except ValueError:
+            pass
     request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
     with urllib.request.urlopen(request, timeout=8) as response:
         data = response.read(8000000)
@@ -41,6 +46,7 @@ def api(path, **params):
 
 provider = os.getenv("POSTER_PROVIDER", "legacy")
 region = locale[-2:].upper()
+failed_sources = set()
 
 
 def public_json(url):
@@ -150,7 +156,16 @@ def sources():
 def choices(source, category, query, identifier=""):
     try:
         return list(remote_candidates(source, category, query, identifier))
-    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+    except (
+        OSError,
+        http.client.HTTPException,
+        ValueError,
+        KeyError,
+        IndexError,
+        TypeError,
+        AttributeError,
+    ):
+        failed_sources.add(source)
         return []
 
 
@@ -185,14 +200,6 @@ def public_poster():
                 if normalized_title(r["title"]) == normalized_title(query)
                 and (not year or r["year"] == year)
             ]
-            if (
-                not hits
-                and year
-                and source == "cinemeta"
-                and rows
-                and rows[0]["year"] == year
-            ):
-                hits = [r for r in rows if r["year"] == year]
         unique = {r["id"]: r for r in hits}
         if len(unique) != 1:
             if unique:
@@ -215,8 +222,10 @@ def public_poster():
             if len(body) > 24000000 or not body.startswith(
                 (b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")
             ):
+                failed_sources.add(source)
                 continue
-        except OSError:
+        except (OSError, http.client.HTTPException):
+            failed_sources.add(source)
             continue
         if is_series and (
             not shared.exists() or time.time() - shared.stat().st_mtime >= 86400
@@ -238,6 +247,8 @@ if searching:
             for hit in choices(src, category, query)[:8]:
                 hit.pop("image")
                 hits[hit["id"]] = hit
+        if not hits and failed_sources:
+            sys.exit(1)
         print(json.dumps(list(hits.values())))
         sys.exit(0)
     results = api("search/" + category, query=query, region=locale[-2:])["results"]
@@ -282,10 +293,31 @@ def save(target, data):
     tmp.replace(target)
 
 
+# Only the scanner supplies a stable asset ID derived from path, size and mtime.
+info_path = base.with_suffix(".json")
+old = {}
+if info_path.is_file():
+    try:
+        saved = json.loads(info_path.read_bytes())
+        if isinstance(saved, dict):
+            old = saved
+    except (OSError, ValueError):
+        pass
+fields = ("seconds", "hdr", "width", "height", "codec", "audio", "sample", "size")
+reuse = (
+    os.getenv("REUSE_PROBE") == "1"
+    and re.fullmatch(r"[a-f0-9]{64}", key)
+    and not old.get("probeFailed")
+    and all(k in old for k in fields)
+    and old["size"] == video.stat().st_size
+    and old.get("codec")
+)
 probe_failed = False
-try:
-    probe = json.loads(
-        subprocess.check_output(
+stream = {}
+probe = {"format": {}, "streams": []}
+if not reuse:
+    try:
+        raw = subprocess.check_output(
             [
                 "ffprobe",
                 "-v",
@@ -299,24 +331,35 @@ try:
             timeout=45,
             stderr=subprocess.DEVNULL,
         )
-    )
-except (subprocess.SubprocessError, ValueError):
-    # Identification by file name or an explicit ID remains possible.
-    probe_failed = True
-    probe = {"format": {}, "streams": []}
-    print("Vídeo no legible por FFprobe", key)
-stream = next(
-    (
-        s
-        for s in probe["streams"]
-        if s["codec_type"] == "video"
-        and not s.get("disposition", {}).get("attached_pic")
-    ),
-    {},
-)
+        probe = json.loads(raw)
+        stream = next(
+            (
+                v
+                for v in probe["streams"]
+                if v.get("codec_type") == "video"
+                and not v.get("disposition", {}).get("attached_pic")
+            ),
+            {},
+        )
+    except (
+        subprocess.SubprocessError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+    ):
+        probe = {"format": {}, "streams": []}
+    probe_failed = not stream
+    if probe_failed:
+        print("Vídeo no legible por FFprobe", key)
+try:
+    seconds = float(probe.get("format", {}).get("duration") or 0)
+except (ValueError, TypeError):
+    seconds = 0
 title = video.stem.replace(".", " ").replace("_", " ").strip()
 episode = re.search(r"\b(?:S(\d+)\s*E(\d+)|(\d+)x(\d+))\b", title, re.I)
-year = re.search(r"\b(19\d{2}|20\d{2})\b", title)
+# A leading number can be the film's name (e.g. 1917 or 2001).
+year = re.search(r"(?<=\s)[(\[]?((?:19|20)\d{2})\b", title)
 nfo = read_nfo(video.with_suffix(".nfo"), video.parent / "movie.nfo")
 series_root = video.parent
 if (
@@ -329,7 +372,7 @@ is_series = kind == "series" or (
 )
 show = read_nfo(series_root / "tvshow.nfo") if is_series else ET.Element("empty")
 meta = dict(
-    seconds=float(probe.get("format", {}).get("duration") or 0),
+    seconds=seconds if math.isfinite(seconds) and seconds > 0 else 0,
     probeFailed=probe_failed,
     hdr=(
         "Dolby Vision"
@@ -358,7 +401,7 @@ if is_series:
     season = nfo.findtext("season") or season
     number = nfo.findtext("episode") or number
     prefix = title[: episode.start()].strip(" -") if episode else ""
-    prefix = re.sub(r"\s*[\[(]?(?:19|20)\d{2}[\])]?$", "", prefix).strip()
+    prefix = re.sub(r"\s+[\[(]?(?:19|20)\d{2}[\])]?$", "", prefix).strip()
     meta.update(
         series=show.findtext("title")
         or nfo.findtext("showtitle")
@@ -368,7 +411,7 @@ if is_series:
         episode=int(number) if number.isdecimal() else None,
     )
 clean = re.split(
-    r"\s+[\[(]?(?:19\d{2}|20\d{2}|480p|720p|1080p|2160p|4k|uhd|bluray|hdr10|hdr|sdr|remux|web[- ]dl)\b",
+    r"\s+[\[(]?(?:19\d{2}|20\d{2}|480p|720p|1080p|2160p|4k|uhd|bluray|hdr10|hdr|sdr|remux|web[- ]?dl|webrip|b[dr]rip|blu-ray|[xh]26[45]|hevc|dvdrip|hdtv|av1)\b",
     title,
     flags=re.I,
 )[0]
@@ -403,12 +446,15 @@ for dest, candidates in [
             break
 
 
-size = video.stat().st_size
-with video.open("rb") as f:
-    sample = f.read(65536)
-    f.seek(max(0, size - 65536))
-    sample += f.read(65536)
-meta.update(size=size, sample=hashlib.sha256(sample).hexdigest())
+if reuse:
+    meta.update({k: old[k] for k in fields})
+else:
+    size = video.stat().st_size
+    with video.open("rb") as f:
+        sample = f.read(65536)
+        f.seek(max(0, size - 65536))
+        sample += f.read(65536)
+    meta.update(size=size, sample=hashlib.sha256(sample).hexdigest())
 
 record = show if is_series else nfo
 logo = base.with_suffix(".logo.png")
@@ -472,8 +518,11 @@ def image(dest, path, size):
                 art[dest] = blob
                 if dest == poster:
                     meta["posterSource"] = "TMDB"
-    except OSError:
-        pass
+            elif dest == poster:
+                failed_sources.add("tmdb")
+    except (OSError, http.client.HTTPException):
+        if dest == poster:
+            failed_sources.add("tmdb")
 
 
 def enrich():
@@ -600,26 +649,44 @@ def enrich():
 
 if provider in ("auto", "apple", "cinemeta") and kind not in ("personal", "music"):
     meta["matched"] = public_poster()
-    if not meta["matched"] and poster.exists() and base.with_suffix(".json").is_file():
-        try:
-            old = json.loads(base.with_suffix(".json").read_bytes())
-            if old.get("posterSource") in ("Cinemeta", "Apple") and (
-                not manual or manual == old.get("identity")
-            ):
-                art[poster] = poster.read_bytes()
-                meta["posterSource"] = old["posterSource"]
-        except (ValueError, OSError):
-            pass
 elif token and provider in ("legacy", "tmdb") and kind not in ("personal", "music"):
     try:
         enrich()
-        meta["matched"] = True
-    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        meta["matched"] = meta.get("posterSource") == "TMDB"
+    except (
+        OSError,
+        http.client.HTTPException,
+        ValueError,
+        KeyError,
+        IndexError,
+        TypeError,
+        AttributeError,
+    ):
         meta["matched"] = False
-        print("TMDB no disponible o sin coincidencias", key)
+        if not meta.get("review"):
+            failed_sources.add("tmdb")
+if failed_sources and meta.get("matched") is False:
+    attempts = min(5, int(old.get("retryCount", 0)) + 1)
+    meta.update(
+        retryAt=int(time.time()) + min(21600, 900 * 2 ** (attempts - 1)),
+        retryCount=attempts,
+    )
+    if (
+        old.get("posterSource") in ("Cinemeta", "Apple", "TMDB")
+        and (not manual or manual == old.get("identity"))
+        and (not meta.get("identity") or meta["identity"] == old.get("identity"))
+    ):
+        keep_poster = poster not in art and regular(poster, 24000000)
+        for dest in (poster, wide, logo, cover):
+            if dest not in art and regular(dest, 24000000):
+                art[dest] = dest.read_bytes()
+        for field in ("posterSource", "posterRegion", "identity"):
+            if field in old and (field == "identity" or keep_poster):
+                meta[field] = old[field]
 for dest in [poster, wide, logo, cover]:
     if dest in art:
-        save(dest, art[dest])
+        if not regular(dest, 24000000) or dest.read_bytes() != art[dest]:
+            save(dest, art[dest])
     else:
         dest.unlink(missing_ok=True)
 meta.update(backdrop=wide in art, logo=logo in art, seasonCover=cover in art)
