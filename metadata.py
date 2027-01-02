@@ -39,9 +39,207 @@ def api(path, **params):
     return result
 
 
+provider = os.getenv("POSTER_PROVIDER", "legacy")
+region = locale[-2:].upper()
+
+
+def public_json(url):
+    folder = Path("data/assets")
+    cache = folder / ("lookup-" + hashlib.sha256(url.encode()).hexdigest() + ".cache")
+    if cache.exists() and time.time() - cache.stat().st_mtime < 86400:
+        try:
+            return json.loads(cache.read_bytes())
+        except ValueError:
+            pass
+    if "itunes.apple.com/" in url:
+        clock = folder / "apple-rate"
+        if clock.exists():
+            time.sleep(max(0, min(3.1, 3.1 - time.time() + clock.stat().st_mtime)))
+        clock.touch()
+    req = urllib.request.Request(
+        url, headers={"Accept-Language": locale, "User-Agent": "Cineorbe/3.0"}
+    )
+    with urllib.request.urlopen(req, timeout=7) as response:
+        body = response.read(4000000)
+    obj = json.loads(body)
+    if not searching:
+        save(cache, body)
+    return obj
+
+
+def remote_candidates(source, category, query, identifier=""):
+    if source == "apple":
+        params = {"id": identifier[6:]} if identifier else {"term": query}
+        endpoint = "lookup" if identifier else "search"
+        url = (
+            "https://itunes.apple.com/"
+            + endpoint
+            + "?"
+            + urllib.parse.urlencode(dict(**params, country=region))
+        )
+        for row in public_json(url)["results"]:
+            kind = row.get("kind")
+            if category == "movie" and kind != "feature-movie":
+                continue
+            if (
+                category == "tv"
+                and kind != "tv-episode"
+                and row.get("collectionType") != "TV Season"
+            ):
+                continue
+            number = (
+                row.get("trackId") if category == "movie" else row.get("collectionId")
+            )
+            title = (
+                row.get("trackName") if category == "movie" else row.get("artistName")
+            )
+            image = row.get("artworkUrl100", "")
+            if (
+                not number
+                or not title
+                or not re.fullmatch(
+                    r"https://is\d+(?:-ssl)?\.mzstatic\.com/image/[^?#]+", image
+                )
+            ):
+                continue
+            yield dict(
+                id="apple:" + str(number),
+                title=title,
+                year=row.get("releaseDate", "")[:4],
+                overview=row.get("longDescription", "")[:230],
+                source="Apple",
+                image=image.replace("100x100bb", "600x600bb"),
+            )
+    else:
+        category = "series" if category == "tv" else "movie"
+        if identifier:
+            if not re.fullmatch(r"tt\d{1,12}", identifier):
+                return
+            rows = [
+                public_json(
+                    f"https://v3-cinemeta.strem.io/meta/{category}/{identifier}.json"
+                )["meta"]
+            ]
+        else:
+            term = urllib.parse.quote(query, safe="")
+            rows = public_json(
+                f"https://v3-cinemeta.strem.io/catalog/{category}/top/search={term}.json"
+            )["metas"]
+        for row in rows:
+            code = row.get("imdb_id") or row.get("id", "")
+            if (
+                not re.fullmatch(r"tt\d{1,12}", code)
+                or not row.get("name")
+                or row.get("type", category) != category
+            ):
+                continue
+            yield dict(
+                id=code,
+                title=row["name"],
+                year=str(row.get("releaseInfo") or row.get("year") or "")[:4],
+                overview=(row.get("description") or "")[:230],
+                source="Cinemeta",
+                image=f"https://images.metahub.space/poster/medium/{code}/img",
+            )
+
+
+def sources():
+    return ["apple", "cinemeta"] if provider == "auto" else [provider]
+
+
+def choices(source, category, query, identifier=""):
+    try:
+        return list(remote_candidates(source, category, query, identifier))
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+        return []
+
+
+def normalized_title(value):
+    return "".join(
+        c for c in unicodedata.normalize("NFKD", value).casefold() if c.isalnum()
+    )
+
+
+def public_poster():
+    category = "tv" if is_series else "movie"
+    query = (meta.get("series") or meta["title"]).strip()
+    year = show.findtext("year") if is_series else meta["year"]
+    ident = external if re.fullmatch(r"(?:tt|apple:)\d{1,12}", external) else ""
+    allowed = sources()
+    if ident:
+        src = "apple" if ident.startswith("apple:") else "cinemeta"
+        if src in allowed:
+            allowed = [src]
+        elif manual:
+            return False
+        else:
+            ident = ""
+    for source in allowed:
+        rows = choices(source, category, query, ident)
+        if ident:
+            hits = [r for r in rows if r["id"] == ident]
+        else:
+            hits = [
+                r
+                for r in rows
+                if normalized_title(r["title"]) == normalized_title(query)
+                and (not year or r["year"] == year)
+            ]
+            if (
+                not hits
+                and year
+                and source == "cinemeta"
+                and rows
+                and rows[0]["year"] == year
+            ):
+                hits = [r for r in rows if r["year"] == year]
+        unique = {r["id"]: r for r in hits}
+        if len(unique) != 1:
+            if unique:
+                meta["review"] = "ambiguo"
+            continue
+        hit = next(iter(unique.values()))
+        try:
+            shared = Path("data/assets") / (
+                "series-" + hashlib.sha256(hit["image"].encode()).hexdigest() + ".cache"
+            )
+            if (
+                is_series
+                and shared.is_file()
+                and time.time() - shared.stat().st_mtime < 86400
+            ):
+                body = shared.read_bytes()
+            else:
+                with urllib.request.urlopen(hit["image"], timeout=9) as response:
+                    body = response.read(24000001)
+            if len(body) > 24000000 or not body.startswith(
+                (b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")
+            ):
+                continue
+        except OSError:
+            continue
+        if is_series and (
+            not shared.exists() or time.time() - shared.stat().st_mtime >= 86400
+        ):
+            save(shared, body)
+        art[poster] = body
+        meta.update(posterSource=hit["source"], identity=hit["id"], posterRegion=region)
+        meta.pop("review", None)
+        return True
+    return False
+
+
 searching = sys.argv[1] == "--search"
 if searching:
     category, query = sys.argv[2:]
+    if provider in ("auto", "apple", "cinemeta"):
+        hits = {}
+        for src in sources():
+            for hit in choices(src, category, query)[:8]:
+                hit.pop("image")
+                hits[hit["id"]] = hit
+        print(json.dumps(list(hits.values())))
+        sys.exit(0)
     results = api("search/" + category, query=query, region=locale[-2:])["results"]
     print(
         json.dumps(
@@ -400,7 +598,19 @@ def enrich():
         meta["overview"] = meta["overview"] or info.get("overview")
 
 
-if token and kind not in ("personal", "music"):
+if provider in ("auto", "apple", "cinemeta") and kind not in ("personal", "music"):
+    meta["matched"] = public_poster()
+    if not meta["matched"] and poster.exists() and base.with_suffix(".json").is_file():
+        try:
+            old = json.loads(base.with_suffix(".json").read_bytes())
+            if old.get("posterSource") in ("Cinemeta", "Apple") and (
+                not manual or manual == old.get("identity")
+            ):
+                art[poster] = poster.read_bytes()
+                meta["posterSource"] = old["posterSource"]
+        except (ValueError, OSError):
+            pass
+elif token and provider in ("legacy", "tmdb") and kind not in ("personal", "music"):
     try:
         enrich()
         meta["matched"] = True

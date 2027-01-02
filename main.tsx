@@ -1167,13 +1167,14 @@ function TitleSheet({
                 <p>
                   Identificador de{" "}
                   {list.length ? "la serie para este episodio" : "la película"}.
-                  Requiere TMDB_TOKEN. Déjalo vacío para volver a automático.
+                  Usa un ID compatible con tu proveedor o deja el campo vacío
+                  para volver al modo automático.
                 </p>
                 <input
                   name="external"
                   aria-label="Identificador"
                   defaultValue={item.external || ""}
-                  pattern="(tmdb:|tt)[0-9]{1,12}"
+                  pattern="(tmdb:|apple:|tt)[0-9]{1,12}"
                   placeholder="tmdb:123 o tt1234567"
                 />
                 <button>Corregir</button>
@@ -1183,7 +1184,7 @@ function TitleSheet({
               <p>
                 {m.review === "ambiguo"
                   ? "Hay varias coincidencias. Selecciona el título correcto en el editor."
-                  : "No se obtuvo una coincidencia en TMDB."}
+                  : "No se encontró una carátula. Prueba a identificar el título desde el editor."}
               </p>
             )}
           </details>

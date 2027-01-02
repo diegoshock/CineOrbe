@@ -28,6 +28,7 @@ type Stats = {
     label: string;
     kind: string;
     locale: string;
+    provider: string;
     count: number;
   }[];
   uploads: boolean;
@@ -236,28 +237,29 @@ function Admin({
         </details>
       )}
       {stats && (
-        <details className="detect" open={!stats.tmdb}>
-          <summary>
-            Carátulas de TMDB ·{" "}
-            {stats.tmdb ? "token configurado" : "falta el token"}
-          </summary>
+        <section className="detect">
+          <h3>Carátulas</h3>
           <p>
-            {stats.tmdb
-              ? "Se buscan películas y series en TMDB. Puedes corregir la identificación desde cada ficha con su ID de IMDb o TMDB."
-              : "Añade el token de lectura de TMDB en Docker, variable TMDB_TOKEN. Al reiniciar se actualizará el catálogo."}
+            Abre una biblioteca y elige proveedor y país. Automático busca en
+            Apple y después en Cinemeta, sin claves. Cinemeta ofrece imágenes
+            internacionales.
           </p>
-          <a
-            href="https://www.themoviedb.org/settings/api"
-            target="_blank"
-            rel="noreferrer"
+          <button
+            onClick={() =>
+              dialog.current
+                ?.querySelector("#providerLibraries")
+                ?.scrollIntoView({ block: "start" })
+            }
           >
-            Obtener token de lectura
-          </a>
-          <p>
-            Este producto utiliza la API de TMDB, pero TMDB no lo respalda ni
-            certifica.
-          </p>
-        </details>
+            Elegir proveedor y país
+          </button>
+          {stats.tmdb && (
+            <p>
+              TMDB disponible. Este producto utiliza la API de TMDB, pero TMDB
+              no lo respalda ni certifica.
+            </p>
+          )}
+        </section>
       )}
       <Operations />
       {stats && <Invite folders={stats.folders} />}
@@ -302,7 +304,7 @@ function Admin({
           ))}
         </>
       )}
-      <h2>Bibliotecas</h2>
+      <h2 id="providerLibraries">Bibliotecas</h2>
       <p>
         Monta cada colección en una subcarpeta de /media. Los cambios de nombre
         afectan solo al catálogo.
@@ -379,14 +381,84 @@ function Admin({
                     </option>
                   ))}
                 </select>
-                <input
-                  aria-label="Idioma y región"
-                  name="locale"
-                  pattern="[a-z]{2}-[A-Z]{2}"
-                  required
-                  title="Idioma y región, por ejemplo es-CL"
-                  defaultValue={lib?.locale || "es-ES"}
-                />
+                <div className="providerFields">
+                  <label>
+                    Proveedor de carátulas
+                    <select
+                      name="provider"
+                      defaultValue={
+                        lib?.provider === "legacy"
+                          ? stats.tmdb
+                            ? "tmdb"
+                            : "local"
+                          : lib?.provider || "auto"
+                      }
+                    >
+                      <option value="auto">
+                        Automático · Apple y Cinemeta
+                      </option>
+                      <option value="apple">Apple · catálogo regional</option>
+                      <option value="cinemeta">Cinemeta · ID de IMDb</option>
+                      {stats.tmdb && <option value="tmdb">TMDB</option>}
+                      <option value="local">Solo archivos locales</option>
+                    </select>
+                  </label>
+                  <label>
+                    País de las carátulas
+                    <select name="locale" defaultValue={lib?.locale || "es-ES"}>
+                      {[
+                        ...new Set([
+                          "es-AR",
+                          "es-BO",
+                          "es-CL",
+                          "es-CO",
+                          "es-CR",
+                          "es-CU",
+                          "es-EC",
+                          "es-SV",
+                          "es-ES",
+                          "es-US",
+                          "es-GT",
+                          "es-HN",
+                          "es-MX",
+                          "es-NI",
+                          "es-PA",
+                          "es-PY",
+                          "es-PE",
+                          "es-PR",
+                          "es-DO",
+                          "es-UY",
+                          "es-VE",
+                          "pt-BR",
+                          "en-CA",
+                          "en-US",
+                          "en-GB",
+                          "fr-FR",
+                          "de-DE",
+                          "it-IT",
+                          "ja-JP",
+                          "pt-PT",
+                          lib?.locale || "es-ES",
+                        ]),
+                      ].map((code) => (
+                        <option key={code} value={code}>
+                          {new Intl.DisplayNames(["es"], { type: "region" }).of(
+                            code.slice(-2),
+                          )}{" "}
+                          ·{" "}
+                          {new Intl.DisplayNames(["es"], {
+                            type: "language",
+                          }).of(code.slice(0, 2))}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <small>
+                    Al guardar se analizan los títulos de esta biblioteca. Los
+                    proveedores en línea reciben títulos o identificadores. Las
+                    bibliotecas personales siempre son locales.
+                  </small>
+                </div>
                 {stats.libraries.map((l) => (
                   <label key={l.root}>
                     <input

@@ -41,25 +41,29 @@ pub async fn candidates(
     if q.is_empty() || q.len() > 512 {
         return Err(BAD);
     }
-    if env::var("TMDB_TOKEN").unwrap_or_default().is_empty() {
-        return Err(StatusCode::SERVICE_UNAVAILABLE);
-    }
-    let (locale,category):(String,String)=db()?.query_row(
+    let (locale,category,provider):(String,String,String)=db()?.query_row(
         "SELECT coalesce(locale,'es-ES'),
             CASE WHEN kind='series' OR json_extract(metadata,'$.series') IS NOT NULL
-                 THEN 'tv' ELSE 'movie' END
-         FROM catalog JOIN libraries USING(root) LEFT JOIN locales USING(root)
+                 THEN 'tv' ELSE 'movie' END,coalesce(provider,'legacy')
+         FROM catalog JOIN libraries USING(root) LEFT JOIN locales USING(root) LEFT JOIN providers USING(root)
          WHERE id=? AND kind NOT IN ('personal','music') AND coalesce(json_extract(metadata,'$.music'),0)=0",
-        [id],|r|Ok((r.get(0)?,r.get(1)?))
+        [id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))
     ).map_err(|_|BAD)?;
+    if provider == "local"
+        || (matches!(provider.as_str(), "legacy" | "tmdb")
+            && env::var("TMDB_TOKEN").unwrap_or_default().trim().is_empty())
+    {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
     let _permit = SEARCH
         .try_acquire()
         .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
     let result = tokio::time::timeout(
-        std::time::Duration::from_secs(12),
+        std::time::Duration::from_secs(22),
         Command::new("python3")
             .arg("metadata.py")
             .args(["--search", &category, q])
+            .env("POSTER_PROVIDER", provider)
             .env("LOCALE", locale)
             .kill_on_drop(true)
             .output(),

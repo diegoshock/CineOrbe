@@ -38,7 +38,13 @@ async function resize(file: File, slot: Slot) {
     ),
   );
 }
-type Hit = { title: string; id: number; year: string; overview: string };
+type Hit = {
+  title: string;
+  id: number | string;
+  source?: string;
+  year: string;
+  overview: string;
+};
 export function Editor({
   item,
   update,
@@ -85,7 +91,7 @@ export function Editor({
     <details className="editor">
       <summary>Editar ficha e imágenes</summary>
       <fieldset disabled={busy}>
-        <legend>Identificar en TMDB</legend>
+        <legend>Identificar título</legend>
         <p>
           {item.meta?.series
             ? "Elige la serie para este episodio"
@@ -106,8 +112,8 @@ export function Editor({
               if (!r.ok)
                 throw Error(
                   r.status === 503
-                    ? "Configura TMDB_TOKEN para buscar. Puedes editar la ficha sin conexión."
-                    : "No se pudo consultar TMDB.",
+                    ? "Selecciona un proveedor en Administración → Bibliotecas."
+                    : "No se pudo consultar el proveedor.",
                 );
               const data = await r.json();
               results(data);
@@ -120,11 +126,11 @@ export function Editor({
           <input
             required
             name="query"
-            aria-label="Título en TMDB"
+            aria-label="Título para buscar"
             maxLength={120}
             defaultValue={item.meta?.series || item.title}
           />
-          <button>Buscar en TMDB</button>
+          <button>Buscar coincidencias</button>
         </form>
         {hits.map((h) => (
           <button
@@ -132,7 +138,11 @@ export function Editor({
             key={h.id}
             onClick={() =>
               run(async () => {
-                if (!(await edit(item, { external: "tmdb:" + h.id })))
+                if (
+                  !(await edit(item, {
+                    external: typeof h.id === "number" ? "tmdb:" + h.id : h.id,
+                  }))
+                )
                   throw Error("No se pudo identificar.");
                 results([]);
                 return "Identificación guardada. El análisis actualizará los campos automáticos.";
@@ -140,7 +150,7 @@ export function Editor({
             }
           >
             <b>
-              {h.title} · {h.year} · #{h.id}
+              {h.title} · {h.year} · {h.source || "TMDB"} · {h.id}
             </b>
             {h.overview}
           </button>

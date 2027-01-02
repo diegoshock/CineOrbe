@@ -13,6 +13,7 @@ pub fn init() {
  CREATE TABLE IF NOT EXISTS catalog(id TEXT PRIMARY KEY,path TEXT NOT NULL,root TEXT NOT NULL,added INTEGER NOT NULL,
   metadata TEXT,poster INTEGER DEFAULT 0,subs INTEGER DEFAULT 0,stamp TEXT);
  CREATE TABLE IF NOT EXISTS favorites(profile INTEGER,id TEXT,PRIMARY KEY(profile,id));
+ CREATE TABLE IF NOT EXISTS providers(root TEXT PRIMARY KEY,provider TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS locales(root TEXT PRIMARY KEY,locale TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS edits(id TEXT PRIMARY KEY,fields TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS custom_art(id TEXT,slot TEXT,mime TEXT,bytes BLOB,revision TEXT,PRIMARY KEY(id,slot));
@@ -54,7 +55,7 @@ fn default_kind(root: &str) -> &'static str {
         _ => "auto",
     }
 }
-type ScanJob = (String, PathBuf, String, String, String, String);
+type ScanJob = (String, PathBuf, String, String, String, String, String);
 pub static PROGRESS: LazyLock<std::sync::Mutex<Value>> =
     LazyLock::new(|| std::sync::Mutex::new(Value::Null));
 struct Inventory {
@@ -74,7 +75,7 @@ fn inventory() -> Result<Inventory, Box<dyn std::error::Error + Send + Sync>> {
         .prepare("SELECT id,stamp FROM catalog WHERE metadata IS NOT NULL")?
         .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
         .collect::<rusqlite::Result<HashMap<_, _>>>()?;
-    let settings=db.prepare("SELECT root,kind,coalesce(locale,'es-ES') FROM libraries LEFT JOIN locales USING(root)")?.query_map([],|r|Ok((r.get::<_,String>(0)?,(r.get::<_,String>(1)?,r.get::<_,String>(2)?))))?.collect::<rusqlite::Result<HashMap<_,_>>>()?;
+    let settings=db.prepare("SELECT root,kind,coalesce(locale,'es-ES'),coalesce(provider,'legacy') FROM libraries LEFT JOIN locales USING(root) LEFT JOIN providers USING(root)")?.query_map([],|r|Ok((r.get::<_,String>(0)?,(r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?))))?.collect::<rusqlite::Result<HashMap<_,_>>>()?;
     let overrides = db
         .prepare("SELECT id,external FROM matches")?
         .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
@@ -85,10 +86,10 @@ fn inventory() -> Result<Inventory, Box<dyn std::error::Error + Send + Sync>> {
         let Some(path) = p.to_str() else { continue };
         let parent = p.parent().unwrap().strip_prefix("media").unwrap();
         let root = parent.iter().next().and_then(|s| s.to_str()).unwrap_or("");
-        let (kind, locale) = settings
+        let (kind, locale, provider) = settings
             .get(root)
             .cloned()
-            .unwrap_or_else(|| (default_kind(root).into(), "es-ES".into()));
+            .unwrap_or_else(|| (default_kind(root).into(), "es-ES".into(), "legacy".into()));
         let external = overrides.get(&id).cloned().unwrap_or_default();
         if kind != "disabled" {
             let dir = p.parent().unwrap();
@@ -130,10 +131,22 @@ fn inventory() -> Result<Inventory, Box<dyn std::error::Error + Send + Sync>> {
                 });
                 dates.extend_from_slice(common);
             }
-            let schema = 6;
+            let schema = if provider == "legacy" {
+                "6".into()
+            } else {
+                format!("7-{provider}")
+            };
             let stamp = format!("{schema}-{kind}-{locale}-{external}-{online}-{dates:?}");
             if refresh || known.get(&id) != Some(&stamp) {
-                pending.push((id.clone(), p.clone(), stamp, kind, locale, external));
+                pending.push((
+                    id.clone(),
+                    p.clone(),
+                    stamp,
+                    kind,
+                    locale,
+                    external,
+                    provider,
+                ));
             }
         }
         batch.push((
@@ -213,15 +226,18 @@ pub async fn run() {
             })) => {
                 errors += offline.len();
                 *PROGRESS.lock().unwrap() = json!({"phase":"Metadatos","offline":offline,"files":total,"queued":pending.len(),"done":0});
-                for (n, (id, p, stamp, kind, locale, external)) in pending.into_iter().enumerate() {
+                for (n, (id, p, stamp, kind, locale, external, provider)) in
+                    pending.into_iter().enumerate()
+                {
                     PROGRESS.lock().unwrap()["done"] = json!(n);
                     // A queued job may have become private or disabled during a long scan.
-                    let active=db().and_then(|c|c.query_row("SELECT EXISTS(SELECT 1 FROM catalog JOIN libraries USING(root) WHERE id=? AND kind=?)",params![id,kind],|r|r.get::<_,bool>(0)).map_err(|_|FAIL));
+                    let active=db().and_then(|c|c.query_row("SELECT EXISTS(SELECT 1 FROM catalog JOIN libraries USING(root) LEFT JOIN providers USING(root) LEFT JOIN locales USING(root) WHERE id=? AND kind=? AND coalesce(provider,'legacy')=? AND coalesce(locale,'es-ES')=?)",params![id,kind,provider,locale],|r|r.get::<_,bool>(0)).map_err(|_|FAIL));
                     if !matches!(active, Ok(true)) {
                         continue;
                     }
                     let mut command = Command::new("python3");
                     command
+                        .env("POSTER_PROVIDER", provider)
                         .env("LIBRARY_KIND", kind)
                         .env("LOCALE", locale)
                         .env("MATCH_ID", external);
@@ -310,6 +326,13 @@ pub async fn configure(
     let previous = data["previous"].as_str();
     let label = data["label"].as_str().unwrap_or("").trim();
     let kind = data["kind"].as_str().unwrap_or("");
+    let provider = data["provider"].as_str().unwrap_or("legacy");
+    if !matches!(
+        provider,
+        "legacy" | "auto" | "apple" | "cinemeta" | "local" | "tmdb"
+    ) {
+        return Err(BAD);
+    }
     let locale = data["locale"].as_str().unwrap_or("es-ES");
     if roots.is_empty() && previous.is_none()
         || !roots.is_empty()
@@ -350,6 +373,13 @@ pub async fn configure(
             == 0
         {
             return Err(BAD);
+        }
+        if provider != "legacy" {
+            tx.execute(
+                "INSERT OR REPLACE INTO providers VALUES(?,?)",
+                params![root, provider],
+            )
+            .map_err(|_| FAIL)?;
         }
         tx.execute(
             "INSERT OR REPLACE INTO locales VALUES(?,?)",
@@ -420,6 +450,7 @@ pub async fn item(
         let digits = external
             .strip_prefix("tt")
             .or_else(|| external.strip_prefix("tmdb:"))
+            .or_else(|| external.strip_prefix("apple:"))
             .unwrap_or("");
         if !external.is_empty()
             && (digits.is_empty()
@@ -473,8 +504,8 @@ pub fn stats() -> Result<Json<Value>, Error> {
         })
         .unwrap_or_default();
     let mut libraries = vec![];
-    let mut stmt=c.prepare("SELECT root,label,kind,count(c.id),coalesce(locale,'es-ES') FROM libraries LEFT JOIN locales USING(root) LEFT JOIN catalog c USING(root) GROUP BY root ORDER BY label").map_err(|_|FAIL)?;
-    let rows=stmt.query_map([],|r|Ok(json!({"root":r.get::<_,String>(0)?,"label":r.get::<_,String>(1)?,"kind":r.get::<_,String>(2)?,"locale":r.get::<_,String>(4)?,"count":r.get::<_,i64>(3)?}))).map_err(|_|FAIL)?;
+    let mut stmt=c.prepare("SELECT root,label,kind,count(c.id),coalesce(locale,'es-ES'),coalesce(provider,'legacy') FROM libraries LEFT JOIN locales USING(root) LEFT JOIN providers USING(root) LEFT JOIN catalog c USING(root) GROUP BY root ORDER BY label").map_err(|_|FAIL)?;
+    let rows=stmt.query_map([],|r|Ok(json!({"root":r.get::<_,String>(0)?,"label":r.get::<_,String>(1)?,"kind":r.get::<_,String>(2)?,"provider":r.get::<_,String>(5)?,"locale":r.get::<_,String>(4)?,"count":r.get::<_,i64>(3)?}))).map_err(|_|FAIL)?;
     for row in rows {
         let library = row.map_err(|_| FAIL)?;
         if !audio_root(library["root"].as_str().unwrap_or_default()) {

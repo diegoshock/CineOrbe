@@ -2609,3 +2609,18 @@ body .tools > button, body .party,body .offline,body .theater .transport {
 .detect :is(button,select,input){min-height:42px;border-radius:16px;color:inherit;background:#15141c;border:1px solid #ffffff30;padding:8px 14px}
 .detect button:not(:disabled):hover{background:var(--red);color:var(--ink)}
 .detect p {line-height:1.5;font-size:14px}
+
+.mount .providerFields {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid #fff3;
+  border-radius: 20px;
+  background: linear-gradient(125deg, color-mix(in srgb, var(--red) 10%, transparent), #ffffff05);
+}
+.mount .providerFields label {display: grid; gap: 7px; font-weight: 600}
+.mount .providerFields select {width:100%; min-width:0; max-width:100%}
+.mount .providerFields small {line-height:1.45;color:#e1dce4}
+.mount .providerFields small {display:block;text-transform:none;letter-spacing:normal;font-weight:400;font-size:13px}
+.mount .providerFields small::before {display:none}
