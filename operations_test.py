@@ -127,7 +127,7 @@ def test(pw):
         expect(cap).to_have_value("720")
         assert read()["ceiling"] == 720
         page.locator(".diagnostics summary").click()
-        expect(page.locator(".diagnostics")).to_contain_text("Cineorbe 3.0.0-beta.2")
+        expect(page.locator(".diagnostics")).to_contain_text("Cineorbe 3.0.0-beta.3")
         if dest := os.getenv("CAPTURE_DIR"):
             page.wait_for_timeout(500)
             page.screenshot(path=Path(dest) / "diagnostico-14.png")

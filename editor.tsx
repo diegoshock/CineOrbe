@@ -9,7 +9,8 @@ export function imageUrl(item: Item, slot: Slot) {
   return (
     "/assets-media/" +
     item.id +
-    { poster: ".jpg", wide: ".wide.jpg", logo: ".logo.png" }[slot]
+    { poster: ".jpg", wide: ".wide.jpg", logo: ".logo.png" }[slot] +
+    (item.meta?.posterRevision ? "?v=" + item.meta.posterRevision : "")
   );
 }
 async function resize(file: File, slot: Slot) {

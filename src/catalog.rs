@@ -44,11 +44,13 @@ pub fn init() {
         }
     }
 }
+pub fn audio_root(root: &str) -> bool {
+    matches!(root.to_lowercase().as_str(), "music" | "musica" | "música")
+}
 fn default_kind(root: &str) -> &'static str {
     match root.to_lowercase().as_str() {
         "movies" | "peliculas" | "películas" => "movie",
         "series" | "shows" | "tv" => "series",
-        "musica" | "música" | "music" => "music",
         _ => "auto",
     }
 }
@@ -65,7 +67,7 @@ fn inventory() -> Result<Inventory, Box<dyn std::error::Error + Send + Sync>> {
     let files = files()?;
     let total = files.len();
     let mut shared = HashMap::new();
-    let mut album_art = HashMap::new();
+
     let mut pending = vec![];
     let refresh = REFRESH.swap(false, Ordering::Relaxed);
     let known = db
@@ -77,7 +79,7 @@ fn inventory() -> Result<Inventory, Box<dyn std::error::Error + Send + Sync>> {
         .prepare("SELECT id,external FROM matches")?
         .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
         .collect::<rusqlite::Result<HashMap<_, _>>>()?;
-    let online = env::var("TMDB_TOKEN").is_ok_and(|t| !t.is_empty());
+    let online = env::var("TMDB_TOKEN").is_ok_and(|t| !t.trim().is_empty());
     let mut batch = Vec::new();
     for (id, p) in files {
         let Some(path) = p.to_str() else { continue };
@@ -128,26 +130,7 @@ fn inventory() -> Result<Inventory, Box<dyn std::error::Error + Send + Sync>> {
                 });
                 dates.extend_from_slice(common);
             }
-            let schema = if matches!(
-                p.extension()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or_default()
-                    .to_ascii_lowercase()
-                    .as_str(),
-                "mp3" | "flac" | "m4a" | "ogg" | "opus" | "wav"
-            ) {
-                dates.extend_from_slice(album_art.entry(dir.to_owned()).or_insert_with(|| {
-                    ["cover.jpg", "folder.jpg"].map(|name| {
-                        dir.join(name)
-                            .symlink_metadata()
-                            .and_then(|m| m.modified())
-                            .ok()
-                    })
-                }));
-                4
-            } else {
-                5
-            };
+            let schema = 6;
             let stamp = format!("{schema}-{kind}-{locale}-{external}-{online}-{dates:?}");
             if refresh || known.get(&id) != Some(&stamp) {
                 pending.push((id.clone(), p.clone(), stamp, kind, locale, external));
@@ -161,6 +144,12 @@ fn inventory() -> Result<Inventory, Box<dyn std::error::Error + Send + Sync>> {
         ));
     }
     let tx = db.transaction()?;
+    // Retire audio catalog entries without touching mounted media or playback history.
+    tx.execute("DELETE FROM catalog WHERE root IN (SELECT root FROM libraries WHERE kind='music') OR json_extract(metadata,'$.music')=1",[])?;
+    tx.execute(
+        "UPDATE libraries SET kind='disabled' WHERE kind='music'",
+        [],
+    )?;
     tx.execute_batch("CREATE TEMP TABLE seen(id TEXT PRIMARY KEY);")?;
     {
         let mut add=tx.prepare("INSERT INTO catalog(id,path,root,added,subs) VALUES(?,?,?,unixepoch(),?) ON CONFLICT(id) DO UPDATE SET subs=excluded.subs WHERE subs<>excluded.subs")?;
@@ -328,7 +317,7 @@ pub async fn configure(
                 || label.chars().count() > 60
                 || !matches!(
                     kind,
-                    "auto" | "movie" | "series" | "personal" | "anime" | "documentary" | "music"
+                    "auto" | "movie" | "series" | "personal" | "anime" | "documentary"
                 ))
         || locale.len() != 5
         || !locale.is_ascii()
@@ -487,11 +476,14 @@ pub fn stats() -> Result<Json<Value>, Error> {
     let mut stmt=c.prepare("SELECT root,label,kind,count(c.id),coalesce(locale,'es-ES') FROM libraries LEFT JOIN locales USING(root) LEFT JOIN catalog c USING(root) GROUP BY root ORDER BY label").map_err(|_|FAIL)?;
     let rows=stmt.query_map([],|r|Ok(json!({"root":r.get::<_,String>(0)?,"label":r.get::<_,String>(1)?,"kind":r.get::<_,String>(2)?,"locale":r.get::<_,String>(4)?,"count":r.get::<_,i64>(3)?}))).map_err(|_|FAIL)?;
     for row in rows {
-        libraries.push(row.map_err(|_| FAIL)?)
+        let library = row.map_err(|_| FAIL)?;
+        if !audio_root(library["root"].as_str().unwrap_or_default()) {
+            libraries.push(library)
+        }
     }
     let recent = engine::sessions(&c);
     Ok(Json(
-        json!({"encoder":engine::ENCODER.as_str(),"recent":recent,"folders":accounts::folders(),"libraries":libraries,"last":last,"errors":errors,"scanning":SCANNING.load(Ordering::Relaxed),"total":total,"ready":ready,"busy":JOB.available_permits()==0,"uploads":env::var("CINEORBE_READ_ONLY").as_deref()!=Ok("1")}),
+        json!({"tmdb":env::var("TMDB_TOKEN").is_ok_and(|v|!v.trim().is_empty()),"encoder":engine::ENCODER.as_str(),"recent":recent,"folders":accounts::folders(),"libraries":libraries,"last":last,"errors":errors,"scanning":SCANNING.load(Ordering::Relaxed),"total":total,"ready":ready,"busy":JOB.available_permits()==0,"uploads":env::var("CINEORBE_READ_ONLY").as_deref()!=Ok("1")}),
     ))
 }
 static BOOT: LazyLock<u64> = LazyLock::new(rand::random);

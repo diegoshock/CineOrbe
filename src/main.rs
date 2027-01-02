@@ -42,23 +42,20 @@ fn video_path(p: &std::path::Path) -> bool {
             .unwrap_or("")
             .to_lowercase()
             .as_str(),
-        "mp4"
-            | "mkv"
-            | "webm"
-            | "mov"
-            | "avi"
-            | "m4v"
-            | "mp3"
-            | "flac"
-            | "m4a"
-            | "ogg"
-            | "opus"
-            | "wav"
+        "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v"
     )
 }
 fn files() -> std::io::Result<Vec<(String, PathBuf)>> {
     let mut found = Vec::new();
-    for entry in walkdir::WalkDir::new("media").follow_root_links(false) {
+    for entry in walkdir::WalkDir::new("media")
+        .follow_root_links(false)
+        .into_iter()
+        .filter_entry(|e| {
+            e.depth() != 1
+                || !e.file_type().is_dir()
+                || !catalog::audio_root(&e.file_name().to_string_lossy())
+        })
+    {
         let e = entry?;
         if !e.file_type().is_file() || !video_path(e.path()) {
             continue;

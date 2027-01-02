@@ -1,7 +1,7 @@
 import { Family, KidsHome } from "./family";
 import { matchesLanguage, type Options } from "./experience";
 import { Filmography, Trailer } from "./discover";
-import { MusicLibrary, useMusic, CastButton } from "./music";
+import { CastButton } from "./cast";
 import { Editor, Sagas, imageUrl, Review, VerifyCopy } from "./editor";
 import {
   Credits,
@@ -20,7 +20,6 @@ import {
 } from "./experience";
 import { Access } from "./accounts";
 import {
-  Music,
   House,
   Film,
   Tv,
@@ -62,6 +61,9 @@ export type Item = {
   poster: boolean;
   subs: boolean;
   meta?: {
+    posterSource?: string;
+    posterRevision?: string;
+    probeFailed?: boolean;
     sample?: string;
     size: number;
     music: boolean;
@@ -505,7 +507,7 @@ function Player({
     </section>
   );
 }
-const icons = [House, Film, Tv, ListVideo, History, Heart, Music];
+const icons = [House, Film, Tv, ListVideo, History, Heart];
 const tabs = [
   "Inicio",
   "Películas",
@@ -513,7 +515,6 @@ const tabs = [
   "Continuar viendo",
   "Historial",
   "Favoritos",
-  "Música",
 ];
 function App() {
   return (
@@ -533,15 +534,13 @@ function App() {
 function details(i: Item) {
   const mins = Math.ceil((i.meta?.seconds || 0) / 60);
   return [
-    i.meta?.music
-      ? i.meta.artist || "Música"
-      : series(i)
-        ? i.meta?.episode != null
-          ? "T" + i.meta.season + " · E" + i.meta.episode
-          : "Serie"
-        : i.kind === "personal"
-          ? "Vídeo"
-          : "Película",
+    series(i)
+      ? i.meta?.episode != null
+        ? "T" + i.meta.season + " · E" + i.meta.episode
+        : "Serie"
+      : i.kind === "personal"
+        ? "Vídeo"
+        : "Película",
     mins
       ? (mins >= 60 ? Math.floor(mins / 60) + " h " : "") +
         (mins % 60 ? (mins % 60) + " min" : "")
@@ -1017,6 +1016,12 @@ function TitleSheet({
             <img className="mark" alt="" src={imageUrl(item, "logo")} />
           )}
           <p>{m?.showPlot || m?.overview}</p>
+          {admin && m?.probeFailed && (
+            <p>
+              FFprobe no pudo leer el vídeo. Revisa el archivo antes de
+              reproducirlo.
+            </p>
+          )}
           {versions.length > 1 && (
             <select
               aria-label="Versión"
@@ -1133,6 +1138,10 @@ function TitleSheet({
           <details>
             <summary>Créditos y archivo</summary>
             {[
+              [
+                "Carátula",
+                item.art?.poster ? "Personalizada" : m?.posterSource,
+              ],
               ["Saga", m?.saga],
               ["Álbum", m?.album],
               ["Archivo", item.folder + "/" + item.filename],
@@ -1350,27 +1359,10 @@ function Library({
     [collection, setCollection] = useState(""),
     [genre, setGenre] = useState(""),
     [picked, inspect] = useState("");
-  const all = items || [];
-  const music = useMusic(profile, items, !!current, async (i) => {
-    try {
-      const r = await fetch("/api/progress/" + i.id, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "0",
-      });
-      if (r.status === 401) location.reload();
-      if (r.ok)
-        set((old) =>
-          old?.map((v) =>
-            v.id === i.id
-              ? { ...v, time: 0, updated: Math.floor(Date.now() / 1000) }
-              : v,
-          ),
-        );
-    } catch {
-      /* A transient disconnect must not interrupt buffered audio. */
-    }
-  });
+  const all = React.useMemo(
+    () => (items || []).filter((i) => !i.meta?.music && i.kind !== "music"),
+    [items],
+  );
   const selected = all.find((i) => i.id === picked);
   const roots = Array.from(new Map(all.map((i) => [i.library, i.library])));
   const genres = [...new Set(all.flatMap((i) => i.meta?.genres || []))].sort();
@@ -1388,7 +1380,6 @@ function Library({
           i.time > 0,
           i.updated > 0,
           i.favorite,
-          !!i.meta?.music,
         ][tab] &&
         (!root || root === "/" + i.library) &&
         (!collection || collections(i).includes(collection)) &&
@@ -1417,11 +1408,6 @@ function Library({
   async function play(i: Item) {
     const requestId = ++opening.current;
     inspect("");
-    if (i.meta?.music) {
-      music.start([i]);
-      return;
-    }
-    music.pause();
     let selected = i;
     try {
       const r = await fetch("/api/progress/" + i.id + "?profile=" + profile, {
@@ -1780,16 +1766,8 @@ function Library({
                   explore={explore}
                 />
               )}
-              {tab !== 6 && !filtered.length && <p>Sin resultados</p>}
-              {tab === 6 ? (
-                <MusicLibrary
-                  key={JSON.stringify([genre, root, collection])}
-                  tracks={filtered}
-                  music={music}
-                  favorite={favorite}
-                  inspect={inspect}
-                />
-              ) : featured ? (
+              {!filtered.length && <p>Sin resultados</p>}
+              {featured ? (
                 <>
                   {options.order.map(
                     (key) =>
@@ -1940,7 +1918,7 @@ function Library({
                 update={refresh}
                 pick={inspect}
                 item={selected}
-                items={items}
+                items={all}
                 play={play}
                 favorite={favorite}
                 close={() => inspect("")}
@@ -1948,7 +1926,6 @@ function Library({
             )}
           </>
         ))}
-      {music.player}
     </main>
   );
 }

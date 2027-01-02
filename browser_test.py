@@ -143,7 +143,7 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as playwright:
         page.evaluate("navigator.serviceWorker.ready.then(() => true)")
         page.context.set_offline(True)
         page.reload()
-        expect(page.get_by_text("Reintentar")).to_be_visible()
+        expect(page.get_by_role("link",name="Reconectar")).to_be_visible()
         assert page.evaluate("caches.keys()") == []
         browser.close()
     finally:

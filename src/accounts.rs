@@ -322,6 +322,7 @@ pub fn folders() -> Vec<String> {
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
         .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|name| !catalog::audio_root(name))
         .collect::<Vec<_>>();
     list.sort();
     list

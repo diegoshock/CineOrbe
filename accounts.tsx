@@ -22,6 +22,7 @@ type Session = {
   profiles: Account[];
 };
 type Stats = {
+  tmdb: boolean;
   libraries: {
     root: string;
     label: string;
@@ -234,6 +235,30 @@ function Admin({
           </ol>
         </details>
       )}
+      {stats && (
+        <details className="detect" open={!stats.tmdb}>
+          <summary>
+            Carátulas de TMDB ·{" "}
+            {stats.tmdb ? "token configurado" : "falta el token"}
+          </summary>
+          <p>
+            {stats.tmdb
+              ? "Se buscan películas y series en TMDB. Puedes corregir la identificación desde cada ficha con su ID de IMDb o TMDB."
+              : "Añade el token de lectura de TMDB en Docker, variable TMDB_TOKEN. Al reiniciar se actualizará el catálogo."}
+          </p>
+          <a
+            href="https://www.themoviedb.org/settings/api"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Obtener token de lectura
+          </a>
+          <p>
+            Este producto utiliza la API de TMDB, pero TMDB no lo respalda ni
+            certifica.
+          </p>
+        </details>
+      )}
       <Operations />
       {stats && <Invite folders={stats.folders} />}
       {stats && (
@@ -347,7 +372,6 @@ function Admin({
                     series: "Series",
                     anime: "Anime",
                     documentary: "Documentales",
-                    music: "Música",
                     personal: "Personal",
                   }).map(([k, v]) => (
                     <option key={k} value={k}>

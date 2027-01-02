@@ -16,7 +16,7 @@ script = Path(__file__).resolve().with_name("metadata.py")
 def response(request, timeout):
     if isinstance(request, str):
         assert request.startswith("https://image.tmdb.org/t/p/")
-        return io.BytesIO(b"fixture")
+        return io.BytesIO(b"\xff\xd8\xfffixture")
     url = request.full_url
     assert "language=es-CL" in url
     if "/search/movie?" in url:
@@ -30,6 +30,12 @@ def response(request, timeout):
                     "overview": "Una aventura",
                 }
             ]
+        }
+    elif "/movie/88?" in url:
+        data = {
+            "id": 88,
+            "title": "Cumbre",
+            "images": {"posters": [{"iso_639_1": "es", "file_path": "/poster.jpg"}]},
         }
     elif "/find/tt1234567?" in url:
         data = {"tv_results": [{"id": 321}]}
@@ -110,7 +116,17 @@ with tempfile.TemporaryDirectory() as temp, patch(
             ],
             check=True,
         )
+        clip.with_suffix(".jpg").write_bytes(b"local")
         item = scan(clip, "anime", "tt1234567")
+        assert Path("data/assets/demo.jpg").read_bytes() == b"\xff\xd8\xfffixture"
+        assert item["posterSource"] == "TMDB"
+        with patch.object(
+            subprocess,
+            "check_output",
+            side_effect=subprocess.CalledProcessError(1, "ffprobe"),
+        ):
+            damaged = scan(clip, "anime", "tt1234567")
+        assert damaged["probeFailed"] and damaged["posterSource"] == "TMDB"
         assert (
             item["season"] == 0 and item["episode"] == 2 and item["title"] == "Especial"
         )
@@ -128,25 +144,6 @@ with tempfile.TemporaryDirectory() as temp, patch(
             and item["saga"] == "Ejemplo"
             and not item["logo"]
         )
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-loglevel",
-                "error",
-                "-f",
-                "lavfi",
-                "-i",
-                "anullsrc",
-                "-t",
-                "1",
-                "-metadata",
-                "artist=Prueba",
-                "test.flac",
-            ],
-            check=True,
-        )
-        item = scan("test.flac", "music")
-        assert item["music"] and item["artist"] == "Prueba"
         network.assert_not_called()
         target = Path("La.cumbre.2024.HDR10.webm")
         target.write_bytes(clip.read_bytes())
@@ -168,5 +165,7 @@ with tempfile.TemporaryDirectory() as temp, patch(
         assert item["title"] == "La cumbre" and item["review"] == "sin coincidencia"
         assert item["hdr"] == "HDR PQ" and item["logo"] and item["backdrop"]
         assert not item["matched"] and not item["identity"]
+        film = scan(target, "movie", "tmdb:88")
+        assert film["posterSource"] == "TMDB" and film["posterRevision"]
     finally:
         os.chdir(old)

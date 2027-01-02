@@ -15,7 +15,7 @@ import hashlib
 import time
 
 locale = os.getenv("LOCALE", "es-ES")
-token = os.getenv("TMDB_TOKEN")
+token = os.getenv("TMDB_TOKEN", "").strip()
 
 
 def api(path, **params):
@@ -84,21 +84,29 @@ def save(target, data):
     tmp.replace(target)
 
 
-probe = json.loads(
-    subprocess.check_output(
-        [
-            "ffprobe",
-            "-v",
-            "error",
-            "-show_format",
-            "-show_streams",
-            "-of",
-            "json",
-            source,
-        ],
-        timeout=45,
+probe_failed = False
+try:
+    probe = json.loads(
+        subprocess.check_output(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_format",
+                "-show_streams",
+                "-of",
+                "json",
+                source,
+            ],
+            timeout=45,
+            stderr=subprocess.DEVNULL,
+        )
     )
-)
+except (subprocess.SubprocessError, ValueError):
+    # Identification by file name or an explicit ID remains possible.
+    probe_failed = True
+    probe = {"format": {}, "streams": []}
+    print("Vídeo no legible por FFprobe", key)
 stream = next(
     (
         s
@@ -108,7 +116,6 @@ stream = next(
     ),
     {},
 )
-music = video.suffix.lower() in {".mp3", ".flac", ".m4a", ".wav", ".ogg", ".opus"}
 title = video.stem.replace(".", " ").replace("_", " ").strip()
 episode = re.search(r"\b(?:S(\d+)\s*E(\d+)|(\d+)x(\d+))\b", title, re.I)
 year = re.search(r"\b(19\d{2}|20\d{2})\b", title)
@@ -119,16 +126,13 @@ if (
     and len(series_root.parts) > 3
 ):
     series_root = series_root.parent
-is_series = not music and (
-    kind == "series"
-    or (
-        kind in ("auto", "anime", "documentary")
-        and (episode or nfo.findtext("episode"))
-    )
+is_series = kind == "series" or (
+    kind in ("auto", "anime", "documentary") and (episode or nfo.findtext("episode"))
 )
 show = read_nfo(series_root / "tvshow.nfo") if is_series else ET.Element("empty")
 meta = dict(
-    seconds=float(probe["format"].get("duration", 0)),
+    seconds=float(probe.get("format", {}).get("duration") or 0),
+    probeFailed=probe_failed,
     hdr=(
         "Dolby Vision"
         if any(
@@ -156,6 +160,7 @@ if is_series:
     season = nfo.findtext("season") or season
     number = nfo.findtext("episode") or number
     prefix = title[: episode.start()].strip(" -") if episode else ""
+    prefix = re.sub(r"\s*[\[(]?(?:19|20)\d{2}[\])]?$", "", prefix).strip()
     meta.update(
         series=show.findtext("title")
         or nfo.findtext("showtitle")
@@ -181,7 +186,6 @@ for dest, candidates in [
         [
             video.with_name(video.stem + "-poster.jpg"),
             video.with_suffix(".jpg"),
-            *([series_root / "cover.jpg", series_root / "folder.jpg"] if music else []),
             series_root / "poster.jpg",
         ],
     ),
@@ -206,32 +210,7 @@ with video.open("rb") as f:
     sample = f.read(65536)
     f.seek(max(0, size - 65536))
     sample += f.read(65536)
-meta.update(size=size, sample=hashlib.sha256(sample).hexdigest(), music=music)
-if music:
-    audio = next((s for s in probe["streams"] if s["codec_type"] == "audio"), {})
-    tags = {
-        k.lower(): v
-        for k, v in {**audio.get("tags", {}), **probe["format"].get("tags", {})}.items()
-    }
-
-    def ordinal(name):
-        match = re.match(r"^([0-9]{1,5})(?:/|$)", tags.get(name, ""))
-        return int(match[1]) if match else 0
-
-    meta.update(
-        title=tags.get("title", title),
-        artist=tags.get("artist") or tags.get("album_artist"),
-        albumArtist=tags.get("album_artist") or tags.get("artist"),
-        track=ordinal("track"),
-        disc=ordinal("disc") or 1,
-        codec=audio.get("codec_name"),
-        height=None,
-        width=None,
-        album=tags.get("album"),
-        genres=[tags["genre"]] if tags.get("genre") else [],
-        year=tags.get("date", "")[:4],
-    )
-
+meta.update(size=size, sample=hashlib.sha256(sample).hexdigest())
 
 record = show if is_series else nfo
 logo = base.with_suffix(".logo.png")
@@ -282,13 +261,19 @@ meta["identity"] = external if re.fullmatch(r"tmdb[-: ]\d+|tt\d+", external) els
 
 
 def image(dest, path, size):
-    if dest in art or not re.fullmatch(r"/[\w-]+\.(jpg|png)", path or ""):
+    if not re.fullmatch(r"/[\w-]+\.(jpg|png)", path or ""):
         return
     try:
         with urllib.request.urlopen(
             "https://image.tmdb.org/t/p/" + size + path, timeout=10
         ) as response:
-            art[dest] = response.read(24000000)
+            blob = response.read(24000001)
+            if len(blob) <= 24000000 and blob.startswith(
+                (b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")
+            ):
+                art[dest] = blob
+                if dest == poster:
+                    meta["posterSource"] = "TMDB"
     except OSError:
         pass
 
@@ -350,8 +335,11 @@ def enrich():
         or meta["year"]
     )
     credits = info.get("credits", {})
-    meta["characters"] = {v["name"]: v["character"][:120] for v in credits.get("cast", [])[:10]
-                          if v.get("name") and v.get("character")}
+    meta["characters"] = {
+        v["name"]: v["character"][:120]
+        for v in credits.get("cast", [])[:10]
+        if v.get("name") and v.get("character")
+    }
     for field, values in [
         ("cast", credits.get("cast", [])),
         (
@@ -374,7 +362,19 @@ def enrich():
         ),
         None,
     )
-    image(poster, info.get("poster_path"), "w500")
+    posters = info.get("images", {}).get("posters", [])
+    paths = [
+        entry.get("file_path")
+        for language in (locale[:2], "en", None)
+        for entry in posters
+        if entry.get("iso_639_1") == language
+    ]
+    image(
+        poster,
+        info.get("poster_path")
+        or next((candidate for candidate in paths if candidate), None),
+        "w500",
+    )
     image(wide, info.get("backdrop_path"), "w1280")
     image(
         logo,
@@ -400,7 +400,7 @@ def enrich():
         meta["overview"] = meta["overview"] or info.get("overview")
 
 
-if token and kind not in ("personal", "music") and not music:
+if token and kind not in ("personal", "music"):
     try:
         enrich()
         meta["matched"] = True
@@ -413,7 +413,10 @@ for dest in [poster, wide, logo, cover]:
     else:
         dest.unlink(missing_ok=True)
 meta.update(backdrop=wide in art, logo=logo in art, seasonCover=cover in art)
-if poster not in art and stream:
+if poster in art:
+    meta.setdefault("posterSource", "Local")
+    meta["posterRevision"] = hashlib.sha256(art[poster]).hexdigest()[:16]
+if poster not in art and stream and kind == "personal":
     subprocess.run(
         [
             "ffmpeg",
@@ -421,7 +424,7 @@ if poster not in art and stream:
             "-loglevel",
             "error",
             "-ss",
-            str(meta["seconds"] * 0.2 if not music else 0),
+            str(meta["seconds"] * 0.2),
             "-i",
             source,
             "-frames:v",
