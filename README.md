@@ -1,6 +1,6 @@
 # Cineorbe · Docker Engine
 
-[Probar Cineorbe 3.0 beta 2 en paralelo y consultar el alcance de las fases](BETA.md)
+[Probar Cineorbe 3.0 beta 3 en paralelo y consultar el alcance de las fases](BETA.md)
 
 Tus películas, tu mundo, tus reglas.
 
@@ -154,7 +154,9 @@ En Personalizar puedes ocultar filas, moverlas con las flechas y restaurar el in
 
 Para instalar en la red local, usa HTTPS con un certificado de confianza y el menú de instalación del navegador. En iPhone abre Safari y elige Compartir → Añadir a pantalla de inicio. La dirección HTTP de Unraid sigue funcionando como web. Sin conexión se muestra una opción para reintentar. El service worker no descarga medios ni almacena datos del perfil.
 
-## Música y reproducción remota en Engine 1.1
+## Música y reproducción remota en Engine 1.1 a 1.8
+
+La beta 3 de Cineorbe 3.0 se centra en películas y series. Estas instrucciones de música solo corresponden a versiones anteriores.
 
 En Unraid, abre **Docker → Cineorbe → Edit → Add another Path, Port, Variable, Label or Device**. Elige **Path**, indica `/media/Musica` en **Container Path** y `/mnt/user/MultiMedia/Musica` en **Host Path**. Selecciona **Read Only** y aplica los cambios. La plantilla ya incluye este montaje para instalaciones nuevas. Comprueba los permisos de los perfiles antes de añadir contenido.
 
@@ -282,7 +284,6 @@ Para migrar desde la versión de perfiles, copia el contenido del antiguo data/ 
 
 ## Verificación para desarrollo
 
-- `python3 music_test.py` utiliza FLAC silenciosos y comprueba orden, filtros, cola, reproducción continua, recarga, permisos, vista móvil y la llamada al selector remoto simulado. La reproducción en un Chromecast físico requiere una prueba independiente.
 
 - Tras compilar el servidor y la interfaz, ejecuta `python3 scale_test.py` para probar 5.000 fichas sintéticas en una base temporal. Comprueba las actualizaciones sin cambios, el marcado de favoritos, la navegación, la búsqueda y la conservación del catálogo ante un montaje vacío. No mide la velocidad de lectura de discos ni la transcodificación en un NAS real.
 

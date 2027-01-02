@@ -1,16 +1,16 @@
-# Cineorbe 3.0 beta 2
+# Cineorbe 3.0 beta 3
 
-La imagen pública `ghcr.io/diegoshock/cineorbe:engine-3.0-beta.2` agrupa avances de 1.9 a 3.0. La plantilla normal sigue en 1.8. Esta beta se distribuye para pruebas en una red doméstica de confianza.
+La imagen pública `ghcr.io/diegoshock/cineorbe:engine-3.0-beta.3` agrupa avances de 1.9 a 3.0. La plantilla normal sigue en 1.8. Esta beta se distribuye para pruebas en una red doméstica de confianza.
 
 ## Actualizar una beta existente
 
 Desde la consola de Unraid descarga la nueva imagen.
 
 ```bash
-docker pull ghcr.io/diegoshock/cineorbe:engine-3.0-beta.2
+docker pull ghcr.io/diegoshock/cineorbe:engine-3.0-beta.3
 ```
 
-Detén Cineorbe-Beta y respalda el directorio de configuración. En **Docker → Cineorbe-Beta → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-3.0-beta.2` y pulsa **Apply**. Conserva tus montajes, puerto, dispositivos y claves. No sobrescribas la plantilla personalizada con el XML de fábrica. Puedes añadir individualmente las cuatro variables opcionales descritas en Integraciones.
+Detén Cineorbe-Beta y respalda el directorio de configuración. En **Docker → Cineorbe-Beta → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-3.0-beta.3` y pulsa **Apply**. Conserva tus montajes, puerto, dispositivos y claves. No sobrescribas la plantilla personalizada con el XML de fábrica. Puedes añadir individualmente las cuatro variables opcionales descritas en Integraciones.
 
 Comprueba la imagen activa y la salud del contenedor después de arrancar.
 
@@ -25,9 +25,18 @@ curl -fL https://raw.githubusercontent.com/diegoshock/CineOrbe/docker-engine/unr
 ```
 
 1. En Docker → Add Container elige Cineorbe-Beta y comprueba que 18474 esté disponible.
-2. Conserva los directorios separados en `/mnt/cache/appdata/cineorbe-beta/{config,cache}`. Nunca montes el mismo directorio de configuración en dos servidores. La plantilla monta Peliculas, Series y Musica desde `/mnt/user/MultiMedia` en solo lectura. Dos indexadores simultáneos aumentan la carga del NAS.
+2. Conserva los directorios separados en `/mnt/cache/appdata/cineorbe-beta/{config,cache}`. Nunca montes el mismo directorio de configuración en dos servidores. La plantilla monta Peliculas y Series desde `/mnt/user/MultiMedia` en solo lectura. Dos indexadores simultáneos aumentan la carga del NAS.
 3. Pulsa Apply y consulta la clave inicial con `docker exec Cineorbe-Beta cat /config/setup-key`. Abre `http://IP_DEL_NAS:18474`. La prueba paralela crea una biblioteca independiente. Para ensayar una migración con tus perfiles, copia la configuración de 1.8 con ambos servidores detenidos a la carpeta beta vacía y conserva una copia de seguridad sin modificar.
 4. Para terminar la prueba, detén Cineorbe-Beta. La instalación anterior conserva el puerto 18473. No montes la configuración migrada en la versión anterior.
+
+## Carátulas de películas y series
+
+1. En [Ajustes de API de TMDB](https://www.themoviedb.org/settings/api) copia el **API Read Access Token**. En Unraid, abre Docker → Cineorbe-Beta → Edit y pega el token sin el prefijo Bearer en la variable `TMDB_TOKEN`. En plantillas anteriores puede aparecer como TMDB en la vista avanzada. Conserva Bridge y tu puerto actual. Pulsa Apply. No compartas el XML personalizado ni capturas que expongan la credencial.
+2. Cineorbe vuelve a analizar las fichas al pasar a esta versión y al activar el token. Para reintentar después de un fallo o cambiar un token existente, usa **Administración → Actualizar fichas**. El indicador de token solo confirma que se configuró un valor.
+3. TMDB recibe las consultas de títulos, años e identificadores. Los archivos permanecen en el NAS. Las bibliotecas de tipo Personal se excluyen. Se respetan los pósteres cargados manualmente. Entre las imágenes automáticas se prioriza TMDB y, si falta, se usa el JPG local disponible. Para películas y series ya no se genera un póster a partir de un fotograma.
+4. Si hay varias coincidencias, abre la ficha y utiliza **Identificar en TMDB** o introduce un ID como `tt0133093` o `tmdb:603` en Créditos y archivo. Los identificadores de IMDb se resuelven mediante TMDB. Un vídeo ilegible puede recibir carátula, pero su reproducción seguirá dependiendo del estado del archivo.
+
+La beta 3 retira la sección de música y excluye las pistas de audio del catálogo. Si tu instalación conserva el montaje /media/Musica, puedes quitarlo desde Edit. No borres el directorio del NAS.
 
 ## Funciones y alcance
 
@@ -69,13 +78,13 @@ Tras `npm ci`, `npm run build` y `cargo build --locked`, ejecuta los scripts Pyt
 - `offline_test.py` prueba reproducción web sin red. `integrations_test.py` simula cuatro servicios y una redirección.
 - `scale_test.py` usa 5.000 títulos y 32 consultas simultáneas con ETag. No simula 32 transcodificaciones.
 - `security_test.py` requiere PyOTP. Ejecuta también `npm audit --omit=dev` y `cargo clippy --locked -- -D warnings`. Estas comprobaciones no cubren todas las dependencias del sistema y del servidor.
-- Con las dos imágenes descargadas, ejecuta `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-3.0-beta.1 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-3.0-beta.2 python3 unraid/engine_test.py`.
+- Con las dos imágenes descargadas, ejecuta `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-3.0-beta.2 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-3.0-beta.3 python3 unraid/engine_test.py`.
 
 ## Detectar introducciones sin capítulos
 
 En **Administración → Introducciones y créditos**, escribe el nombre exacto y la temporada. Selecciona el tipo de secuencia y pulsa **Analizar temporada**. La vista previa no modifica el catálogo. Confirma cada intervalo con **Guardar marca** y actualiza la biblioteca. Solo se permite un análisis simultáneo, con un máximo de 15 minutos. Los créditos se buscan en los últimos tres minutos, excluyendo el primer 55 % del episodio. El algoritmo reconoce secuencias visualmente repetidas y puede omitir créditos diferentes entre episodios.
 
-La herramienta de terminal `intro_scan.py` también viene incluida en la beta 2. Usa `docker exec Cineorbe-Beta python3 intro_scan.py --series "Nombre de la serie" --season 1 --credits` para consultar créditos. Omite `--credits` para analizar introducciones. Usa el FFmpeg del contenedor y el catálogo local. No descarga vídeos, no extrae audio y no cambia los archivos multimedia.
+La herramienta de terminal `intro_scan.py` también viene incluida en la beta 3. Usa `docker exec Cineorbe-Beta python3 intro_scan.py --series "Nombre de la serie" --season 1 --credits` para consultar créditos. Omite `--credits` para analizar introducciones. Usa el FFmpeg del contenedor y el catálogo local. No descarga vídeos, no extrae audio y no cambia los archivos multimedia.
 
 En la terminal de Unraid, descarga el script y sustituye el título por el nombre exacto de una serie del catálogo.
 

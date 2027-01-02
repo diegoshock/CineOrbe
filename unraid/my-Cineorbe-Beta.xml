@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Container version="2">
   <Name>Cineorbe-Beta</Name>
-  <Repository>ghcr.io/diegoshock/cineorbe:engine-3.0-beta.2</Repository>
+  <Repository>ghcr.io/diegoshock/cineorbe:engine-3.0-beta.3</Repository>
   <Registry>https://github.com/users/diegoshock/packages/container/package/cineorbe</Registry>
   <TemplateURL>https://raw.githubusercontent.com/diegoshock/CineOrbe/docker-engine/unraid/my-Cineorbe-Beta.xml</TemplateURL>
   <Network>bridge</Network>
@@ -15,10 +15,9 @@
   <Config Name="Transcodificación" Target="/cache" Default="/mnt/cache/appdata/cineorbe-beta/cache" Mode="rw" Description="Pool de caché · Conversiones HLS regenerables" Type="Path" Display="always" Required="true" Mask="false">/mnt/cache/appdata/cineorbe-beta/cache</Config>
   <Config Name="Películas" Target="/media/Peliculas" Default="/mnt/user/MultiMedia/Peliculas" Mode="ro" Description="Carpeta de películas del NAS" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/MultiMedia/Peliculas</Config>
   <Config Name="Series" Target="/media/Series" Default="/mnt/user/MultiMedia/Series" Mode="ro" Description="Carpeta de series del NAS" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/MultiMedia/Series</Config>
-  <Config Name="Música" Target="/media/Musica" Default="/mnt/user/MultiMedia/Musica" Mode="ro" Description="Biblioteca de música opcional" Type="Path" Display="always" Required="false" Mask="false">/mnt/user/MultiMedia/Musica</Config>
   <Config Name="Intervalo de análisis" Target="SCAN_INTERVAL" Default="900" Description="Segundos entre inventarios" Type="Variable" Display="advanced" Required="false" Mask="false">900</Config>
   <Config Name="Solo HTTPS" Target="CINEORBE_SECURE" Default="0" Description="Activa 1 solo detrás de un proxy HTTPS con certificado válido. Habilita cookies Secure y HSTS. No instala certificados." Type="Variable" Display="advanced" Required="false" Mask="false">0</Config>
-  <Config Name="TMDB" Target="TMDB_TOKEN" Description="Token de lectura opcional para fichas en español" Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="Carátulas TMDB" Target="TMDB_TOKEN" Description="API Read Access Token de themoviedb.org/settings/api para descargar pósteres. Pega solo el token, sin Bearer." Type="Variable" Display="always" Required="false" Mask="true"/>
   <Config Name="Codificador H.264" Target="ENCODER" Default="auto" Description="auto, libx264 (CPU), h264_nvenc (NVIDIA), h264_qsv (Intel) o h264_vaapi (Intel o AMD). Para GPU hay que compartir el dispositivo." Type="Variable" Display="advanced" Required="false" Mask="false">auto</Config>
   <Config Name="Caché HLS en horas" Target="CACHE_HOURS" Default="24" Description="Conservar conversiones sin uso de 1 a 720 horas." Type="Variable" Display="advanced" Required="false" Mask="false">24</Config>
   <Config Name="Dispositivo Intel o AMD" Target="DRI_DEVICE" Default="/dev/dri/renderD128" Description="Ruta dentro del contenedor. Requiere mapear el dispositivo en Docker." Type="Variable" Display="advanced" Required="false" Mask="false">/dev/dri/renderD128</Config>
