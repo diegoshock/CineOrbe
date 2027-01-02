@@ -2881,3 +2881,11 @@ body .tools > button, body .party,body .offline,body .theater .transport {
  .ambient .library{animation:openLibrary .28s ease-out}
  @keyframes openLibrary{from{opacity:.4;transform:translateY(9px)}}
 }
+.detect {margin-block:14px;padding:14px 16px;border-radius:20px;border:1px solid #ffffff2b;background:#ffffff08}
+.detect summary {cursor:pointer;font-weight:650}
+.detect fieldset{border:none;padding:0;display:grid;gap:12px;min-width:0}
+.detect input,.detect select{max-width:100%;width:100%;box-sizing:border-box}
+.detect label {display:grid;gap:6px}
+.detect :is(button,select,input){min-height:42px;border-radius:16px;color:inherit;background:#15141c;border:1px solid #ffffff30;padding:8px 14px}
+.detect button:not(:disabled):hover{background:var(--red);color:var(--ink)}
+.detect p {line-height:1.5;font-size:14px}

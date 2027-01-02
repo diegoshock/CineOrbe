@@ -12,7 +12,7 @@ MINIMUM = 16
 WINDOW = 180
 
 
-def sample(path):
+def sample(path, offset=0, credits=False):
     p = Path(path)
     if (
         not p.parts
@@ -29,9 +29,15 @@ def sample(path):
     )
     for chapter in json.loads(chapters).get("chapters", []):
         title = chapter.get("tags", {}).get("title", "").casefold()
+        if credits and "opening" in title:
+            continue
         if any(
             word in title
-            for word in ("intro", "opening", "cabecera", "apertura", "main titles")
+            for word in (
+                ("credits", "créditos", "ending", "títulos de crédito")
+                if credits
+                else ("intro", "opening", "cabecera", "apertura", "main titles")
+            )
         ):
             return []
     raw = subprocess.check_output(
@@ -42,6 +48,8 @@ def sample(path):
             "error",
             "-threads",
             "1",
+            "-ss",
+            str(offset),
             "-i",
             path,
             "-t",
@@ -107,7 +115,7 @@ def match(a, b):
     return best[1:] if best else None
 
 
-def consensus(frames, references):
+def consensus(frames, references, credits=False):
     matches = []
     for ref in references:
         hit = match(frames, ref)
@@ -119,12 +127,13 @@ def consensus(frames, references):
                 hit[1] - hit[0], other[1] - other[0]
             ):
                 # A match truncated by our sampling window has no known end.
-                if hi < len(frames) - 1:
+                if (credits and lo > 0) or (not credits and hi < len(frames) - 1):
                     return [lo, hi]
         matches.append(hit)
 
 
-def save(db, row, interval):
+def save(db, row, interval, key="intro"):
+    assert key in ("intro", "credits")
     with db:
         db.execute("BEGIN IMMEDIATE")
         if not db.execute(
@@ -134,29 +143,34 @@ def save(db, row, interval):
             return False
         return (
             db.execute(
-                """INSERT INTO guidance(id,age,markers) VALUES(?,NULL,json_object('intro',json(?)))
-          ON CONFLICT(id) DO UPDATE SET markers=json_set(coalesce(guidance.markers,'{}'),'$.intro',json(?))
-          WHERE json_type(guidance.markers,'$.intro') IS NULL""",
+                f"""INSERT INTO guidance(id,age,markers) VALUES(?,NULL,json_object('{key}',json(?)))
+          ON CONFLICT(id) DO UPDATE SET markers=json_set(coalesce(guidance.markers,'{{}}'),'$.{key}',json(?))
+          WHERE json_type(guidance.markers,'$.{key}') IS NULL""",
                 (row["id"], json.dumps(interval), json.dumps(interval)),
             ).rowcount
             == 1
         )
 
 
-def scan(db, apply=False, series=None):
+def scan(db, apply=False, series=None, credits=False, report=None, only_season=None):
+    key = "credits" if credits else "intro"
     db.row_factory = sqlite3.Row
     groups = defaultdict(dict)
-    rows = db.execute("""SELECT c.id,c.path,c.stamp,c.root,json_type(g.markers,'$.intro') AS existing,
+    rows = db.execute(
+        """SELECT c.id,c.path,c.stamp,c.root,json_type(g.markers,?) AS existing,json_extract(metadata,'$.seconds') AS duration,
         json_extract(metadata,'$.series') AS show,
         json_extract(metadata,'$.season') AS season,
         json_extract(metadata,'$.episode') AS episode
         FROM catalog c JOIN libraries USING(root) LEFT JOIN guidance g ON g.id=c.id
         WHERE kind!='disabled' AND metadata IS NOT NULL AND json_extract(metadata,'$.seconds')>=60
-        ORDER BY c.path""")
+        ORDER BY c.path""",
+        ("$." + key,),
+    )
     for row in rows:
         name = row["show"]
         if (
-            not name
+            (only_season is not None and row["season"] != only_season)
+            or not name
             or not row["episode"]
             or not row["season"]
             or (series and series.casefold() != name.casefold())
@@ -167,20 +181,44 @@ def scan(db, apply=False, series=None):
     for (_, name, season), episodes in groups.items():
         if len(episodes) < 3:
             continue
+        if all(r["existing"] is not None for r in episodes.values()):
+            continue
         references = {}
+
+        def offset(row):
+            return (
+                max(int(row["duration"]) - WINDOW, int(row["duration"] * 0.55))
+                if credits
+                else 0
+            )
 
         def evaluate(row, frames):
             nonlocal count
             if row["existing"] is not None:
                 return
             interval = consensus(
-                frames, (v for k, v in references.items() if k != row["id"])
+                frames, (v for k, v in references.items() if k != row["id"]), credits
             )
             if not interval:
                 return
-            if apply and not save(db, row, interval):
+            interval = [t + offset(row) for t in interval]
+            if not credits and interval[1] > row["duration"] * 0.75:
+                return
+            if apply and not save(db, row, interval, key):
                 return
             count += 1
+            if report is not None:
+                report.append(
+                    dict(
+                        id=row["id"],
+                        season=season,
+                        episode=row["episode"],
+                        key=key,
+                        interval=interval,
+                        stamp=row["stamp"],
+                    )
+                )
+                return
             print(
                 f'{name} · T{season} E{row["episode"]} · {interval[0]}–{interval[1]} s',
                 flush=True,
@@ -189,7 +227,7 @@ def scan(db, apply=False, series=None):
         for episode in sorted(episodes):
             row = episodes[episode]
             try:
-                frames = sample(row["path"])
+                frames = sample(row["path"], offset(row), credits)
             except (ValueError, OSError, subprocess.SubprocessError):
                 print(
                     f"{name} T{season} E{episode} · no se pudo analizar",
@@ -214,10 +252,17 @@ if __name__ == "__main__":
     parser.add_argument(
         "--apply", action="store_true", help="Guardar marcas nuevas en Cineorbe"
     )
+    parser.add_argument("--credits", action="store_true")
+    parser.add_argument("--season", type=int)
+    parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    report = [] if args.json else None
     mode = "rw" if args.apply else "ro"
     with sqlite3.connect(
         "file:data/library.db?mode=" + mode, uri=True, timeout=10
     ) as conn:
-        n = scan(conn, args.apply, args.series)
-    print(f"{n} introducciones " + ("guardadas" if args.apply else "propuestas"))
+        n = scan(conn, args.apply, args.series, args.credits, report, args.season)
+    if args.json:
+        print(json.dumps(report))
+        sys.exit()
+    print(f"{n} secuencias " + ("guardadas" if args.apply else "propuestas"))

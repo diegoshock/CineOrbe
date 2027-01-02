@@ -716,6 +716,7 @@ export function Transport({
         return;
       if (
         e.key === "MediaPlayPause" ||
+        e.keyCode === 85 ||
         e.key === "k" ||
         (e.code === "Space" && !(e.target instanceof HTMLButtonElement))
       ) {
@@ -733,9 +734,17 @@ export function Transport({
       if (e.key === "MediaPlay")
         v.play().catch(() => E("No se pudo iniciar el vídeo"));
       if (e.key === "MediaPause") v.pause();
-      if (e.key === "MediaFastForward" || e.keyCode === 90) v.currentTime += 10;
-      if (e.key === "MediaRewind" || e.keyCode === 89)
-        v.currentTime = Math.max(0, v.currentTime - 10);
+      if (
+        ["MediaFastForward", "MediaRewind"].includes(e.key) ||
+        [89, 90].includes(e.keyCode)
+      ) {
+        e.preventDefault();
+        seek(
+          v.currentTime +
+            (e.key === "MediaRewind" || e.keyCode === 89 ? -10 : 10),
+        );
+        return;
+      }
     }
     function toggle() {
       if (v.paused) v.play().catch(() => E("No se pudo iniciar el vídeo"));

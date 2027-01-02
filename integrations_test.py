@@ -5,10 +5,22 @@ import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
-from integrations import status
+from integrations import status, dispatch
 
 
 class Fixture(BaseHTTPRequestHandler):
+    def do_POST(self):
+        assert self.headers["X-Api-Key"] == "test"
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert body["qualityProfileId"] == 3 and body["rootFolderPath"] == "/library"
+        assert body["monitored"] and not any(
+            v for k, v in body["addOptions"].items() if k.startswith("search")
+        )
+        assert self.path in ("/api/v3/movie", "/api/v3/series")
+        self.send_response(201)
+        self.end_headers()
+        self.wfile.write(b'{"id":12}')
+
     def do_GET(self):
         assert self.headers["X-Api-Key"] == "test"
         if self.path == "/redirect":
@@ -17,6 +29,8 @@ class Fixture(BaseHTTPRequestHandler):
             self.end_headers()
             return
         data = {
+            "/api/v3/movie/lookup?term=tmdb%3A42": [dict(title="Luna", tmdbId=42)],
+            "/api/v3/series/lookup?term=tvdb%3A42": [dict(title="Luna", tvdbId=42)],
             "/api/v3/system/status": {"version": "1"},
             "/api/v1/system/status": {"version": "2"},
             "/api/system/status": {"data": {"version": "3"}},
@@ -45,5 +59,17 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
             },
         ):
             assert expected in status((app, path))
+    for name in ("SONARR", "RADARR"):
+        with patch.dict(
+            os.environ,
+            {
+                name + "_URL": f"http://127.0.0.1:{server.server_port}",
+                name + "_API_KEY": "test",
+                name + "_ROOT": "/library",
+                name + "_PROFILE_ID": "3",
+            },
+        ):
+            assert dispatch(name, 42, "lookup")["title"].startswith("Luna")
+            assert dispatch(name, 42, "add")["added"]
     server.shutdown()
     print("Four service fixtures and redirect rejection OK")

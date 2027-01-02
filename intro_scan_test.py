@@ -93,6 +93,32 @@ def test():
         "2": (10, {"intro": [1, 2]}),
         "3": (None, {"intro": [21, 45]}),
     }, rows
+    # Move the shared pattern to the closing sequence, keeping a short post-credit scene.
+    for n, start in enumerate((39, 40, 41), 1):
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                f"color=blue:s=180x160:r=4:d={start}[a];{intro}[b];color=red:s=180x160:r=4:d=2[c];[a][b][c]concat=n=3:v=1:a=0",
+                "-c:v",
+                "mpeg4",
+                f"media/{n}.mkv",
+            ],
+            check=True,
+        )
+        db.execute(
+            "UPDATE catalog SET metadata=json_set(metadata,'$.seconds',?) WHERE id=?",
+            (start + 26, str(n)),
+        )
+    db.commit()
+    report = []
+    assert scan(db, credits=True, report=report, only_season=1) == 2
+    assert sorted(r["interval"] for r in report) == [[40, 64], [41, 65]], report
     row = db.execute("SELECT * FROM catalog WHERE id='4'").fetchone()
     db.execute("UPDATE catalog SET stamp='v2'")
     db.commit()

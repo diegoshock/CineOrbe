@@ -117,7 +117,9 @@ function Admin({
   useEffect(() => {
     dialog.current?.showModal();
     refresh();
-    const t = setInterval(refresh, 5000);
+    const t = setInterval(() => {
+      if (!document.hidden) refresh();
+    }, 5000);
     return () => clearInterval(t);
   }, []);
   async function save(e: React.FormEvent<HTMLFormElement>) {
@@ -190,6 +192,48 @@ function Admin({
       </button>
       <small>Administración</small>
       <h2>Tu servidor</h2>
+      {stats && (
+        <details className="detect">
+          <summary>Asistente de configuración</summary>
+          <ol>
+            <li>
+              <b>Carpetas de Unraid</b>
+              <p>
+                {stats.folders.length
+                  ? stats.folders.join(" · ")
+                  : "Revisa los montajes de /media y los permisos de lectura de 99:100."}
+              </p>
+            </li>
+            <li>
+              <b>Biblioteca</b>
+              <p>
+                {stats.total
+                  ? stats.ready +
+                    " de " +
+                    stats.total +
+                    " archivos analizados. Comprueba el tipo de cada biblioteca."
+                  : "Añade contenido a las carpetas montadas y actualiza la biblioteca."}
+              </p>
+            </li>
+            <li>
+              <b>Reproducción</b>
+              <p>
+                {stats.encoder === "libx264"
+                  ? "Codificación por CPU. Si esperabas una GPU, comprueba el dispositivo asignado en Docker."
+                  : "Codificador detectado · " + stats.encoder}
+              </p>
+            </li>
+            <li>
+              <b>Acceso</b>
+              <p>
+                {profiles.length > 1
+                  ? "Ya tienes perfiles. Revisa sus límites de edad."
+                  : "Crea un perfil o una invitación para cada persona."}
+              </p>
+            </li>
+          </ol>
+        </details>
+      )}
       <Operations />
       {stats && <Invite folders={stats.folders} />}
       {stats && (

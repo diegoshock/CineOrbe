@@ -1,4 +1,4 @@
-import { Services } from "./extras";
+import { Services, Detector } from "./extras";
 import React, { useEffect, useState } from "react";
 import {
   Cpu,
@@ -148,7 +148,9 @@ export function Operations() {
   }
   useEffect(() => {
     refresh();
-    const timer = setInterval(refresh, 5000);
+    const timer = setInterval(() => {
+      if (!document.hidden) refresh();
+    }, 5000);
     return () => clearInterval(timer);
   }, []);
   async function run(action: string, fields: object = {}, prompt?: string) {
@@ -195,6 +197,7 @@ export function Operations() {
   return (
     <section className="ops">
       <Services />
+      <Detector />
       {m?.disks
         .filter((d) => d.total > 0 && d.free / d.total < 0.1)
         .map((d) => (

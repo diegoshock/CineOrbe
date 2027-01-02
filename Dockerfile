@@ -18,6 +18,7 @@ COPY --chmod=755 --from=web /app/dist /dist
 COPY --chmod=755 --from=server /app/target/release/cineorbe /usr/local/bin/cineorbe
 COPY --chmod=644 metadata.py /metadata.py
 COPY --chmod=644 integrations.py /integrations.py
+COPY --chmod=644 intro_scan.py /intro_scan.py
 ENV CINEORBE_ENGINE=1 CINEORBE_READ_ONLY=1 SCAN_INTERVAL=900 ENCODER=auto CACHE_HOURS=24
 USER 99:100
 EXPOSE 8080

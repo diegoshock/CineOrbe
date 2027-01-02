@@ -5,7 +5,7 @@ async function send(path: string, body: object) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(9000),
+    signal: AbortSignal.timeout(path === "dispatch" ? 24000 : 9000),
   });
   if (!r.ok) throw Error();
   return r.json();
@@ -147,6 +147,178 @@ export function Services() {
           </p>
         ))}
       </div>
+    </details>
+  );
+}
+
+type Candidate = {
+  id: string;
+  stamp: string;
+  key: string;
+  interval: number[];
+  episode: number;
+  season: number;
+};
+export function Detector() {
+  const [rows, set] = useState<Candidate[]>([]),
+    [busy, wait] = useState(false),
+    [message, note] = useState("");
+  const [abort, control] = useState<AbortController>();
+  async function scan(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const controller = new AbortController();
+    control(controller);
+    wait(true);
+    set([]);
+    note("Analizando la temporada…");
+    try {
+      const r = await fetch("/api/sequences", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          series: form.get("series"),
+          season: Number(form.get("season")),
+          key: form.get("key"),
+        }),
+        signal: controller.signal,
+      });
+      if (!r.ok) throw Error();
+      const data = await r.json();
+      set(data.rows);
+      note(
+        (data.rows.length
+          ? "Revisa los intervalos antes de guardar."
+          : "Sin propuestas. Comprueba el título y la temporada.") +
+          (data.incomplete ? " Algunos archivos no se pudieron analizar." : ""),
+      );
+    } catch {
+      note(
+        controller.signal.aborted
+          ? "Análisis cancelado."
+          : "Análisis ocupado o interrumpido. Vuelve a intentarlo.",
+      );
+    } finally {
+      wait(false);
+      control(undefined);
+    }
+  }
+  return (
+    <details className="detect">
+      <summary>Introducciones y créditos</summary>
+      <p>
+        Compara al menos tres episodios de la misma temporada. Se conservan las
+        marcas existentes.
+      </p>
+      <form
+        onSubmit={scan}
+        onChange={() => {
+          set([]);
+          note("");
+        }}
+      >
+        <fieldset disabled={busy}>
+          <label>
+            Nombre exacto de la serie
+            <input name="series" required maxLength={180} />
+          </label>
+          <label>
+            Temporada a comparar
+            <input
+              name="season"
+              type="number"
+              min={1}
+              max={9999}
+              required
+              defaultValue={1}
+            />
+          </label>
+          <select aria-label="Secuencia" name="key">
+            <option value="intro">Introducción</option>
+            <option value="credits">Créditos finales</option>
+          </select>
+          <button type="submit">Analizar temporada</button>
+        </fieldset>
+      </form>
+      {abort && (
+        <button onClick={() => abort.abort()}>Cancelar análisis</button>
+      )}
+      <p role="status">{message}</p>
+      {rows.map((row) => (
+        <div key={row.id}>
+          T{row.season} E{row.episode} · {row.interval.join("–")} s{" "}
+          <button
+            disabled={busy}
+            onClick={async () => {
+              wait(true);
+              try {
+                await send("sequences", { ...row, action: "save" });
+                set(rows.filter((v) => v !== row));
+                note("Marca guardada. Actualiza la biblioteca para verla.");
+              } catch {
+                note("No se guardó. Comprueba si cambió el episodio.");
+              } finally {
+                wait(false);
+              }
+            }}
+          >
+            Guardar marca
+          </button>
+        </div>
+      ))}
+    </details>
+  );
+}
+
+export function Dispatch({ id, series }: { id: number; series: boolean }) {
+  const [external, set] = useState(""),
+    [busy, wait] = useState(false),
+    [title, preview] = useState(""),
+    [message, note] = useState("");
+  const name = series ? "Sonarr" : "Radarr";
+  async function submit() {
+    wait(true);
+    note("");
+    try {
+      const data = await send("dispatch", {
+        id,
+        external: Number(external),
+        confirm: !!title,
+      });
+      preview(data.title || "");
+      note(data.message || "");
+    } catch {
+      preview("");
+      note("Comprueba el estado en el gestor antes de repetir.");
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <details className="detect">
+      <summary>Enviar a {name}</summary>
+      <label>
+        ID {series ? "TVDB" : "TMDB"}
+        <input
+          disabled={busy}
+          inputMode="numeric"
+          value={external}
+          onChange={(e) => {
+            set(e.target.value);
+            preview("");
+            note("");
+          }}
+        />
+      </label>
+      {title && (
+        <p>
+          {title} · Se añadirá con seguimiento activo, sin búsqueda inmediata.
+        </p>
+      )}
+      <button disabled={busy || !/^\d{1,10}$/.test(external)} onClick={submit}>
+        {title ? "Confirmar envío a " + name : "Verificar título"}
+      </button>
+      <p role="status">{message}</p>
     </details>
   );
 }

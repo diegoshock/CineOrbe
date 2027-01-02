@@ -538,3 +538,110 @@ pub async fn services(Extension(u): Extension<User>) -> Result<Json<Value>, Erro
     log("info", "Comprobación de servicios por el administrador");
     Ok(Json(state))
 }
+
+static ANALYSIS: Semaphore = Semaphore::const_new(1);
+pub async fn sequences(
+    Extension(u): Extension<User>,
+    Json(data): Json<Value>,
+) -> Result<Json<Value>, Error> {
+    u.admin()?;
+    let key = match data["key"].as_str() {
+        Some("intro") => "intro",
+        Some("credits") => "credits",
+        _ => return Err(BAD),
+    };
+    if data["action"] == "save" {
+        let id = data["id"].as_str().ok_or(BAD)?;
+        find(&u, id)?;
+        let start = data["interval"][0].as_u64().ok_or(BAD)?;
+        let end = data["interval"][1].as_u64().ok_or(BAD)?;
+        if end <= start || end - start > 180 {
+            return Err(BAD);
+        }
+        let marker = json!([start, end]).to_string();
+        let changes=db()?.execute("INSERT INTO guidance(id,age,markers)
+ SELECT id,NULL,json_object(?1,json(?2)) FROM catalog WHERE id=?3 AND stamp=?4 AND json_extract(metadata,'$.seconds')+1>=?5
+ ON CONFLICT(id) DO UPDATE SET markers=json_set(coalesce(guidance.markers,'{}'),?6,json(?2))
+ WHERE json_type(guidance.markers,?6) IS NULL",params![key,marker,id,data["stamp"].as_str().ok_or(BAD)?,end,format!("$.{key}")]).map_err(|_|FAIL)?;
+        if changes == 0 {
+            return Err(StatusCode::CONFLICT);
+        }
+        log("info", "Marca visual guardada por el administrador");
+        return Ok(Json(json!(true)));
+    }
+    let series = data["series"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 512)
+        .ok_or(BAD)?;
+    let season = data["season"].as_u64().filter(|x| *x <= 9999).ok_or(BAD)?;
+    let _permit = ANALYSIS
+        .try_acquire()
+        .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+    let mut cmd = Command::new("python3");
+    cmd.args([
+        "intro_scan.py",
+        "--json",
+        &format!("--series={series}"),
+        "--season",
+        &season.to_string(),
+    ])
+    .kill_on_drop(true);
+    if key == "credits" {
+        cmd.arg("--credits");
+    }
+    let result = tokio::time::timeout(Duration::from_secs(900), cmd.output())
+        .await
+        .map_err(|_| StatusCode::REQUEST_TIMEOUT)?
+        .map_err(|_| FAIL)?;
+    if !result.status.success() {
+        return Err(FAIL);
+    }
+    let rows: Value = serde_json::from_slice(&result.stdout).map_err(|_| FAIL)?;
+    Ok(Json(
+        json!({"rows":rows,"incomplete":!result.stderr.is_empty()}),
+    ))
+}
+
+pub async fn dispatch(
+    Extension(u): Extension<User>,
+    Json(data): Json<Value>,
+) -> Result<Json<Value>, Error> {
+    u.admin()?;
+    let id = data["id"].as_i64().ok_or(BAD)?;
+    let external = data["external"]
+        .as_u64()
+        .filter(|n| *n > 0 && *n < 10_000_000_000)
+        .ok_or(BAD)?;
+    let _permit = CHECK
+        .try_acquire()
+        .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+    let kind: String = db()?
+        .query_row(
+            "SELECT kind FROM wishes WHERE seq=? AND status='Aceptada'",
+            [id],
+            |r| r.get(0),
+        )
+        .map_err(|_| BAD)?;
+    let service = if kind == "Serie" { "SONARR" } else { "RADARR" };
+    let mode = if data["confirm"] == true {
+        "add"
+    } else {
+        "lookup"
+    };
+    let result = tokio::time::timeout(
+        Duration::from_secs(22),
+        Command::new("python3")
+            .args(["integrations.py", service, &external.to_string(), mode])
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .map_err(|_| FAIL)?
+    .map_err(|_| FAIL)?;
+    let state: Value = serde_json::from_slice(&result.stdout).map_err(|_| FAIL)?;
+    if state["added"] == true {
+        log("info", &format!("Solicitud {id} enviada a {service}"))
+    }
+    Ok(Json(state))
+}

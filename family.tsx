@@ -1,3 +1,4 @@
+import { Dispatch } from "./extras";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Bell,
@@ -226,6 +227,9 @@ export function Family({
                 <time>
                   {w.kind} · {w.name} · {date(w.at)}
                 </time>
+                {admin && w.status === "Aceptada" && (
+                  <Dispatch id={w.id} series={w.kind === "Serie"} />
+                )}
                 {admin && ["Pendiente", "Aceptada"].includes(w.status) && (
                   <div className="familyActions">
                     {["Aceptada", "Disponible", "Rechazada"]

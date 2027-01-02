@@ -134,7 +134,16 @@ export function ranked(
   const excluded = new Set(seeds.map(key));
   const scores = new Map<string, number>();
   seeds.slice(0, 24).forEach((i, n) => {
-    const weight = (personal && i.favorite ? 2 : 1) / (1 + n * 0.15);
+    const duration = i.meta?.seconds || 0;
+    const progress = duration ? Math.min(1, i.time / duration) : 0;
+    const interest = !personal
+      ? 1
+      : i.favorite
+        ? 2
+        : !i.time
+          ? 1.4
+          : 0.25 + progress;
+    const weight = interest / (1 + n * 0.15);
     for (const [label, value] of signals(i))
       scores.set(label, (scores.get(label) || 0) + value * weight);
   });

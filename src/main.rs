@@ -416,6 +416,8 @@ async fn main() {
         )
         .route("/api/rooms", post(rooms::sync))
         .route("/api/services", post(ops::services))
+        .route("/api/sequences", post(ops::sequences))
+        .route("/api/dispatch", post(ops::dispatch))
         .route("/api/family", get(family::home).post(family::change))
         .route("/api/libraries", post(catalog::configure))
         .route("/api/candidates/{id}", post(editor::candidates))
