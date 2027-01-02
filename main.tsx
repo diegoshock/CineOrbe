@@ -36,6 +36,7 @@ import {
   RefreshCw,
   X,
 } from "lucide-react";
+import { Party } from "./extras";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import Hls from "hls.js";
@@ -76,6 +77,7 @@ export type Item = {
     showPlot?: string;
     directors?: string[];
     cast?: string[];
+    characters?: Record<string, string>;
     studios?: string[];
     trailer?: string;
     matched?: boolean;
@@ -237,7 +239,17 @@ function Player({
     if (!url) return;
     let h: Hls | undefined;
     if (url.endsWith("m3u8") && Hls.isSupported()) {
-      h = new Hls({ startPosition: resume.current });
+      h = new Hls({
+        startPosition: resume.current,
+        capLevelToPlayerSize: true,
+        backBufferLength: 30,
+        maxBufferLength: 24,
+        abrEwmaDefaultEstimate: (
+          navigator as Navigator & { connection?: { saveData: boolean } }
+        ).connection?.saveData
+          ? 650000
+          : 1500000,
+      });
       h.on(Hls.Events.ERROR, (_, info) => {
         if (info.fatal)
           setStatus("No se pudo reproducir HLS. Puedes volver al original.");
@@ -316,6 +328,7 @@ function Player({
         ← Biblioteca
       </button>
       <div className="nowPlaying">
+        <Party video={video} item={i.id} />
         <small>{i.meta?.series || "En reproducción"}</small>
         <h2>{i.title}</h2>
       </div>
@@ -1054,6 +1067,21 @@ function TitleSheet({
           </div>
           {m?.trailer && <Trailer key={item.id + m.trailer} id={m.trailer} />}
         </div>
+        {admin && (
+          <details className="offline">
+            <summary>Ver sin conexión</summary>
+            <p>
+              Guarda el original en el dispositivo. La copia seguirá allí
+              después de cerrar sesión.
+            </p>
+            <a
+              download={target.filename}
+              href={"/media/" + target.id + "/video"}
+            >
+              Descargar {target.filename}
+            </a>
+          </details>
+        )}
         <Credits item={item} explore={explore} />
         <div className="sheetExtra">
           {!list.length && watched(item)}

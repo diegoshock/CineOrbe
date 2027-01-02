@@ -58,6 +58,8 @@ const defaults = {
   color: "#dc143c",
   hidden: [] as string[],
   tv: false,
+  ambient: true,
+  glass: 12,
   autoplay: true,
   audioLang: "",
   subLang: "",
@@ -101,10 +103,13 @@ export function usePreferences() {
     document.documentElement.style.setProperty("--red", options.color);
     document.documentElement.style.setProperty("--ink", ink(options.color));
     document.body.classList.toggle("tv", options.tv);
+    document.body.classList.toggle("ambient", options.ambient);
+    document.body.style.setProperty("--glassAlpha", options.glass + "%");
     return () => {
       document.documentElement.style.removeProperty("--red");
       document.documentElement.style.removeProperty("--ink");
-      document.body.classList.remove("tv");
+      document.body.classList.remove("tv", "ambient");
+      document.body.style.removeProperty("--glassAlpha");
     };
   }, [options]);
   useEffect(() => {
@@ -120,6 +125,14 @@ export function usePreferences() {
       ) as HTMLDialogElement | null;
       const root = document.fullscreenElement || dialog || document;
       if (e.defaultPrevented) return;
+      if (
+        (e.keyCode === 23 || e.key === "Select") &&
+        active.matches("button,a,summary")
+      ) {
+        e.preventDefault();
+        active.click();
+        return;
+      }
       if (
         ["Escape", "BrowserBack", "GoBack", "Backspace"].includes(e.key) ||
         [10009, 461].includes(e.keyCode)
@@ -252,6 +265,25 @@ function Preferences({
           Seguridad y sesiones
         </button>
         {security && <Security />}
+        <h3>Ambiente</h3>
+        <label>
+          <input
+            type="checkbox"
+            checked={form.ambient}
+            onChange={(e) => patch({ ambient: e.target.checked })}
+          />{" "}
+          Fondo cinematográfico
+        </label>
+        <label>
+          Opacidad del vidrio · {form.glass}%
+          <input
+            type="range"
+            min={5}
+            max={35}
+            value={form.glass}
+            onChange={(e) => patch({ glass: Number(e.target.value) })}
+          />
+        </label>
         <h3>Avatar</h3>
         <div className="choices">
           {icons.map((_, n) => (
@@ -701,8 +733,8 @@ export function Transport({
       if (e.key === "MediaPlay")
         v.play().catch(() => E("No se pudo iniciar el vídeo"));
       if (e.key === "MediaPause") v.pause();
-      if (e.key === "MediaFastForward") v.currentTime += 10;
-      if (e.key === "MediaRewind")
+      if (e.key === "MediaFastForward" || e.keyCode === 90) v.currentTime += 10;
+      if (e.key === "MediaRewind" || e.keyCode === 89)
         v.currentTime = Math.max(0, v.currentTime - 10);
     }
     function toggle() {

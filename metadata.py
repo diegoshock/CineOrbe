@@ -328,6 +328,8 @@ def enrich():
             candidates = [
                 row for row in candidates if (row.get(date) or "")[:4] == reference
             ]
+        # Repeated search rows for the same TMDB ID are a single match.
+        candidates = list({r["id"]: r for r in candidates if r.get("id")}.values())
         if len(candidates) != 1:
             meta["review"] = "ambiguo" if candidates else "sin coincidencia"
             raise ValueError("Revisar identificación")
@@ -348,6 +350,8 @@ def enrich():
         or meta["year"]
     )
     credits = info.get("credits", {})
+    meta["characters"] = {v["name"]: v["character"][:120] for v in credits.get("cast", [])[:10]
+                          if v.get("name") and v.get("character")}
     for field, values in [
         ("cast", credits.get("cast", [])),
         (

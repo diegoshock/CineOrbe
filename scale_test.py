@@ -56,6 +56,15 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
             flush=True,
         )
         assert second.status == 304 and not second.body()
+        # Concurrent warm catalog refreshes from authenticated clients.
+        results = page.evaluate("""async ({tag}) => {
+          return Promise.all(Array.from({length:32}, async ()=>{
+            const r=await fetch('/api/library',{headers:{'If-None-Match':tag}});
+            return [r.status,(await r.arrayBuffer()).byteLength];
+          }));
+        }""", {"tag":initial.headers["etag"]})
+        assert results == [[304,0]]*32, results
+        print("32 concurrent catalog refreshes OK")
         assert (
             api.post(
                 url + "/api/scan", data={}, headers={"Sec-Fetch-Site": "cross-site"}

@@ -43,7 +43,38 @@ def test(browser):
         item = base + "items/" + i["id"]
         assert api.post(item, data={"guidance": {"age": 16 if n == 4 else 7}}).ok
         assert api.post(item, data=dict(collection="Noche de cine")).ok
+    assert child.request.post(base + "services", data={}).status == 403
+    assert set(api.post(base + "services", data={}).json()) == {
+        "SONARR",
+        "RADARR",
+        "BAZARR",
+        "PROWLARR",
+    }
+
+    def room(client, action, index=0, code=""):
+        return client.post(
+            base + "rooms",
+            data=dict(
+                item=titles[index]["id"],
+                action=action,
+                code=code,
+                playing=False,
+                position=8,
+            ),
+        )
+
+    assert room(child.request, "create").status == 403
+    code = room(api, "create").json()["code"]
+    assert room(child.request, "join", code=code).json()["position"] == 8
+    assert room(child.request, "update", code=code).status == 403
+    assert room(child.request, "join", 1, code).status == 404
+    assert room(api, "leave", code=code).ok
+    assert room(child.request, "join", code=code).status == 404
+    hidden = room(api, "create", 4).json()["code"]
+    assert room(child.request, "join", 4, hidden).status == 404
     admin.goto(url)
+    admin.locator(".hero").wait_for()
+    capture(admin, "beta")
     admin.get_by_role("button", name="Familia", exact=True).click()
     admin.get_by_text("Listas", exact=True).click()
     admin.get_by_text("Compartir", exact=True).click()
@@ -112,7 +143,7 @@ def test(browser):
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     os.chdir(tmp)
     fixtures()
-    for file in ["dist", "metadata.py"]:
+    for file in ["dist", "metadata.py", "integrations.py"]:
         Path(file).symlink_to(root / file)
     server = subprocess.Popen([root / "target/debug/cineorbe"], env=env)
     try:

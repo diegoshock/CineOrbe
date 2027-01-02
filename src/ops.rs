@@ -517,3 +517,24 @@ pub async fn command(
     .await
     .map_err(|_| FAIL)?
 }
+
+static CHECK: Semaphore = Semaphore::const_new(1);
+pub async fn services(Extension(u): Extension<User>) -> Result<Json<Value>, Error> {
+    u.admin()?;
+    let _permit = CHECK
+        .try_acquire()
+        .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(7),
+        tokio::process::Command::new("python3")
+            .arg("integrations.py")
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .map_err(|_| FAIL)?
+    .map_err(|_| FAIL)?;
+    let state: Value = serde_json::from_slice(&result.stdout).map_err(|_| FAIL)?;
+    log("info", "Comprobación de servicios por el administrador");
+    Ok(Json(state))
+}

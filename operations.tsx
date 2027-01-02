@@ -1,3 +1,4 @@
+import { Services } from "./extras";
 import React, { useEffect, useState } from "react";
 import {
   Cpu,
@@ -193,6 +194,37 @@ export function Operations() {
   const { metrics: m, job, inventory } = data;
   return (
     <section className="ops">
+      <Services />
+      {m?.disks
+        .filter((d) => d.total > 0 && d.free / d.total < 0.1)
+        .map((d) => (
+          <p key={d.path} className="opsMessage" role="alert">
+            Espacio bajo en {d.path} · quedan {bytes(d.free)}. Revisa la caché
+            antes de convertir más vídeos.
+          </p>
+        ))}
+      {inventory?.offline?.length ? (
+        <p className="opsMessage" role="alert">
+          Comprueba los montajes de {inventory.offline.join(", ")}
+        </p>
+      ) : null}
+      {data.events.length > 0 && (
+        <button
+          onClick={() => {
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(
+              new Blob([JSON.stringify(data.events, null, 2)], {
+                type: "application/json",
+              }),
+            );
+            link.download = "cineorbe-eventos.json";
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+          }}
+        >
+          Exportar registro
+        </button>
+      )}
       {data.events.some(
         (e) =>
           e.level === "warn" &&

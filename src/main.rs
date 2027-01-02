@@ -4,6 +4,7 @@ mod editor;
 mod engine;
 mod family;
 mod ops;
+mod rooms;
 use accounts::User;
 use axum::Extension;
 use axum::{
@@ -413,6 +414,8 @@ async fn main() {
             "/api/preferences",
             get(accounts::settings).post(accounts::save_settings),
         )
+        .route("/api/rooms", post(rooms::sync))
+        .route("/api/services", post(ops::services))
         .route("/api/family", get(family::home).post(family::change))
         .route("/api/libraries", post(catalog::configure))
         .route("/api/candidates/{id}", post(editor::candidates))

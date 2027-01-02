@@ -66,6 +66,10 @@ export function Credits({
               {names.map((v) => (
                 <button key={v} onClick={() => explore(k, v)}>
                   {v}
+                  {k === "cast" &&
+                    Object.hasOwn(item.meta?.characters || {}, v) && (
+                      <small> · {item.meta?.characters?.[v]}</small>
+                    )}
                 </button>
               ))}
             </div>

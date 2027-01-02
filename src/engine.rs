@@ -13,24 +13,40 @@ static HW_FAILURE: Mutex<Option<Instant>> = Mutex::new(None);
 pub static ENCODER: LazyLock<String> = LazyLock::new(detect);
 
 fn device(cmd: &mut Command, encoder: &str) {
-    if encoder == "h264_vaapi" {
-        cmd.args(["-vaapi_device", "/dev/dri/renderD128"]);
+    if matches!(encoder, "h264_vaapi" | "h264_qsv") {
+        cmd.args([
+            if encoder == "h264_qsv" {
+                "-qsv_device"
+            } else {
+                "-vaapi_device"
+            },
+            &env::var("DRI_DEVICE").unwrap_or_else(|_| "/dev/dri/renderD128".into()),
+        ]);
     }
 }
 fn detect() -> String {
     let preference = env::var("ENCODER").unwrap_or_else(|_| "auto".into());
-    for encoder in ["h264_nvenc", "h264_vaapi"] {
+    for encoder in ["h264_nvenc", "h264_qsv", "h264_vaapi"] {
         if preference != "auto" && preference != encoder {
             continue;
         }
         let mut cmd = std::process::Command::new("timeout");
         cmd.args(["10", "ffmpeg", "-nostdin", "-loglevel", "error"]);
-        if encoder == "h264_vaapi" {
-            cmd.args(["-vaapi_device", "/dev/dri/renderD128"]);
+        if matches!(encoder, "h264_vaapi" | "h264_qsv") {
+            cmd.args([
+                if encoder == "h264_qsv" {
+                    "-qsv_device"
+                } else {
+                    "-vaapi_device"
+                },
+                &env::var("DRI_DEVICE").unwrap_or_else(|_| "/dev/dri/renderD128".into()),
+            ]);
         }
         cmd.args(["-f", "lavfi", "-i", "color=size=320x240", "-frames:v", "1"]);
         if encoder == "h264_vaapi" {
             cmd.args(["-vf", "format=nv12,hwupload"]);
+        } else if encoder == "h264_qsv" {
+            cmd.args(["-vf", "format=nv12"]);
         }
         if cmd
             .args(["-c:v", encoder, "-f", "null", "-"])
@@ -152,12 +168,20 @@ async fn probe(p: &std::path::Path) -> Result<(Vec<Value>, Value), Error> {
         let key = match chapter["tags"]["title"]
             .as_str()
             .unwrap_or("")
+            .trim_start_matches(|c: char| c.is_ascii_digit() || " .:-–#".contains(c))
             .trim()
             .to_lowercase()
             .as_str()
         {
-            "intro" | "opening" | "introducción" | "apertura" => "intro",
-            "credits" | "end credits" | "créditos" | "créditos finales" | "ending" => "credits",
+            "intro" | "opening credits" | "main titles" | "cabecera" | "opening"
+            | "introducción" | "apertura" => "intro",
+            "credits"
+            | "closing credits"
+            | "títulos de crédito"
+            | "end credits"
+            | "créditos"
+            | "créditos finales"
+            | "ending" => "credits",
             _ => continue,
         };
         let point = |name: &str| chapter[name].as_str()?.parse::<f64>().ok();
@@ -410,6 +434,8 @@ pub async fn convert(
                     };
                     filter.push_str(if encoder == "h264_vaapi" {
                         "format=nv12,hwupload"
+                    } else if encoder == "h264_qsv" {
+                        "format=nv12"
                     } else {
                         "format=yuv420p"
                     });

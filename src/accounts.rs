@@ -415,7 +415,7 @@ pub async fn save_settings(
             return Err(BAD);
         }
     }
-    let options = json!({"photo":photo,"audioLang":language("audioLang"),"subLang":sub,"cueSize":size,"yellow":data["yellow"]==true,"solid":data["solid"]==true,"order":order,"avatar":avatar,"color":color,"tv":data["tv"]==true,"autoplay":data["autoplay"]!=false,
+    let options = json!({"ambient":data["ambient"]!=false,"glass":data["glass"].as_u64().unwrap_or(12).clamp(5,35),"photo":photo,"audioLang":language("audioLang"),"subLang":sub,"cueSize":size,"yellow":data["yellow"]==true,"solid":data["solid"]==true,"order":order,"avatar":avatar,"color":color,"tv":data["tv"]==true,"autoplay":data["autoplay"]!=false,
     "hidden":(std::iter::once("hero").chain(rows).filter(|k|data["hidden"].as_array().is_some_and(|a|a.iter().any(|v|v==*k))).collect::<Vec<_>>())});
     db()?
         .execute(
