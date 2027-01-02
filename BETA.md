@@ -1,6 +1,22 @@
-# Cineorbe 3.0 beta 1
+# Cineorbe 3.0 beta 2
 
-La imagen pública `ghcr.io/diegoshock/cineorbe:engine-3.0-beta.1` agrupa avances de 1.9 a 3.0. La plantilla normal sigue en 1.8. Esta beta se distribuye para pruebas en una red doméstica de confianza.
+La imagen pública `ghcr.io/diegoshock/cineorbe:engine-3.0-beta.2` agrupa avances de 1.9 a 3.0. La plantilla normal sigue en 1.8. Esta beta se distribuye para pruebas en una red doméstica de confianza.
+
+## Actualizar una beta existente
+
+Desde la consola de Unraid descarga la nueva imagen.
+
+```bash
+docker pull ghcr.io/diegoshock/cineorbe:engine-3.0-beta.2
+```
+
+Detén Cineorbe-Beta y respalda el directorio de configuración. En **Docker → Cineorbe-Beta → Edit**, cambia **Repository** a `ghcr.io/diegoshock/cineorbe:engine-3.0-beta.2` y pulsa **Apply**. Conserva tus montajes, puerto, dispositivos y claves. No sobrescribas la plantilla personalizada con el XML de fábrica. Puedes añadir individualmente las cuatro variables opcionales descritas en Integraciones.
+
+Comprueba la imagen activa y la salud del contenedor después de arrancar.
+
+```bash
+docker inspect -f '{{.Config.Image}} · {{.State.Health.Status}}' Cineorbe-Beta
+```
 
 ## Probar en paralelo en Unraid
 
@@ -21,7 +37,7 @@ curl -fL https://raw.githubusercontent.com/diegoshock/CineOrbe/docker-engine/unr
 | 2.0 | Activa el fondo cinematográfico y prueba transiciones con movimiento reducido. | Es una evolución de la interfaz web. |
 | 2.1 | Actualiza una ficha con TMDB y consulta personajes, reparto y filmografía local. Los resultados repetidos con el mismo ID se deduplican. | Los empates siguen requiriendo selección manual. |
 | 2.2 | Prueba capítulos numerados, cabecera, opening credits y créditos finales, previsualizaciones y HLS adaptativo. | La detección usa capítulos etiquetados o marcas manuales. Para secuencias visuales sin capítulos usa el detector opcional descrito abajo. |
-| 2.3 | Abre Conexiones externas y pulsa Comprobar servicios. | Consultas de estado, colas e indexadores. No se envían solicitudes a gestores de descargas. |
+| 2.3 | Abre Conexiones externas y pulsa Comprobar servicios. | Estado, colas e indexadores. Envío confirmado de solicitudes aceptadas a Radarr o Sonarr. |
 | 2.4 | Selecciona auto, h264_qsv, h264_nvenc, h264_vaapi o libx264 en ENCODER. Para Intel y AMD comparte el dispositivo y ajusta DRI_DEVICE si procede. | La detección prueba una codificación. Se verificó el respaldo por CPU. Faltan GPU físicas, HDR y pruebas de rendimiento. |
 | 2.5 | En Android TV abre el cliente y activa el modo TV en Personalizar. Prueba flechas, selección, retroceso y avance. | Requiere WebView instalado y actualizado. Falta prueba con mando físico. |
 | 2.6 | En la ficha del administrador abre Ver sin conexión. El original queda fuera de las restricciones del servidor al descargarlo. | Usa formatos compatibles con el dispositivo. El modo sin conexión web requiere una visita anterior con HTTPS y permite abrir un archivo ya guardado. |
@@ -33,6 +49,10 @@ curl -fL https://raw.githubusercontent.com/diegoshock/CineOrbe/docker-engine/unr
 ## Integraciones
 
 En las opciones avanzadas de la plantilla rellena los pares de variables con prefijo RADARR, SONARR, BAZARR o PROWLARR y sufijos _URL y _API_KEY. Usa direcciones base de confianza sin /api, preferiblemente HTTPS. El servidor envía la clave en X-Api-Key y rechaza redirecciones. Solo el administrador consulta el estado. Docker y el XML local pueden conservar las claves en texto legible para el administrador del NAS. No publiques la plantilla cumplimentada.
+
+Para enviar un título, añade también `RADARR_ROOT` y `RADARR_PROFILE_ID` o `SONARR_ROOT` y `SONARR_PROFILE_ID`. La ruta debe existir dentro del gestor y el perfil de calidad es su ID numérico. Omite estas variables para mantener la integración de solo lectura.
+
+En **Familia → Solicitudes**, acepta una petición y abre **Enviar a Radarr** o **Enviar a Sonarr**. Introduce el ID TMDB de la película o el ID TVDB de la serie, comprueba la coincidencia y confirma. El gestor añadirá el título con seguimiento activo, lo que puede iniciar descargas futuras según sus reglas. Cineorbe no solicita una búsqueda inmediata ni cambia la petición a Disponible. Ante un fallo de conexión, verifica el gestor antes de repetir la operación.
 
 ## Clientes experimentales
 
@@ -49,11 +69,13 @@ Tras `npm ci`, `npm run build` y `cargo build --locked`, ejecuta los scripts Pyt
 - `offline_test.py` prueba reproducción web sin red. `integrations_test.py` simula cuatro servicios y una redirección.
 - `scale_test.py` usa 5.000 títulos y 32 consultas simultáneas con ETag. No simula 32 transcodificaciones.
 - `security_test.py` requiere PyOTP. Ejecuta también `npm audit --omit=dev` y `cargo clippy --locked -- -D warnings`. Estas comprobaciones no cubren todas las dependencias del sistema y del servidor.
-- Con las dos imágenes descargadas, ejecuta `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-1.8 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-3.0-beta.1 python3 unraid/engine_test.py`.
+- Con las dos imágenes descargadas, ejecuta `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-3.0-beta.1 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-3.0-beta.2 python3 unraid/engine_test.py`.
 
 ## Detectar introducciones sin capítulos
 
-La herramienta opcional `intro_scan.py` funciona con la imagen beta 1 publicada. Usa el FFmpeg del contenedor y el catálogo local. No descarga vídeos, no extrae audio y no cambia los archivos multimedia.
+En **Administración → Introducciones y créditos**, escribe el nombre exacto y la temporada. Selecciona el tipo de secuencia y pulsa **Analizar temporada**. La vista previa no modifica el catálogo. Confirma cada intervalo con **Guardar marca** y actualiza la biblioteca. Solo se permite un análisis simultáneo, con un máximo de 15 minutos. Los créditos se buscan en los últimos tres minutos, excluyendo el primer 55 % del episodio. El algoritmo reconoce secuencias visualmente repetidas y puede omitir créditos diferentes entre episodios.
+
+La herramienta de terminal `intro_scan.py` también viene incluida en la beta 2. Usa `docker exec Cineorbe-Beta python3 intro_scan.py --series "Nombre de la serie" --season 1 --credits` para consultar créditos. Omite `--credits` para analizar introducciones. Usa el FFmpeg del contenedor y el catálogo local. No descarga vídeos, no extrae audio y no cambia los archivos multimedia.
 
 En la terminal de Unraid, descarga el script y sustituye el título por el nombre exacto de una serie del catálogo.
 

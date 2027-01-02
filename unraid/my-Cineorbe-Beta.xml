@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Container version="2">
   <Name>Cineorbe-Beta</Name>
-  <Repository>ghcr.io/diegoshock/cineorbe:engine-3.0-beta.1</Repository>
+  <Repository>ghcr.io/diegoshock/cineorbe:engine-3.0-beta.2</Repository>
   <Registry>https://github.com/users/diegoshock/packages/container/package/cineorbe</Registry>
   <TemplateURL>https://raw.githubusercontent.com/diegoshock/CineOrbe/docker-engine/unraid/my-Cineorbe-Beta.xml</TemplateURL>
   <Network>bridge</Network>
@@ -30,4 +30,8 @@
   <Config Name="Prowlarr API_KEY" Target="PROWLARR_API_KEY" Description="Clave de API para consultar el estado" Type="Variable" Display="advanced" Required="false" Mask="true"/>
   <Config Name="Bazarr URL" Target="BAZARR_URL" Description="URL base de confianza, sin /api" Type="Variable" Display="advanced" Required="false" Mask="false"/>
   <Config Name="Bazarr API_KEY" Target="BAZARR_API_KEY" Description="Clave de API para consultar el estado" Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="Radarr ROOT" Target="RADARR_ROOT" Description="Carpeta raíz de destino tal como la ve el gestor. Opcional para enviar solicitudes." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Radarr PROFILE_ID" Target="RADARR_PROFILE_ID" Description="Número del perfil de calidad en el gestor. Opcional para enviar solicitudes." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Sonarr ROOT" Target="SONARR_ROOT" Description="Carpeta raíz de destino tal como la ve el gestor. Opcional para enviar solicitudes." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Sonarr PROFILE_ID" Target="SONARR_PROFILE_ID" Description="Número del perfil de calidad en el gestor. Opcional para enviar solicitudes." Type="Variable" Display="advanced" Required="false" Mask="false"/>
 </Container>

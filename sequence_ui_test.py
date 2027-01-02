@@ -57,6 +57,10 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
         page.get_by_text("Analizar temporada").click()
         buttons = page.get_by_text("Guardar marca", exact=True)
         expect(buttons).to_have_count(3, timeout=60000)
+        if dest := os.getenv("CAPTURE_DIR"):
+            buttons.first.scroll_into_view_if_needed()
+            page.wait_for_timeout(350)
+            page.locator(".detect").filter(has_text="Analizar temporada").screenshot(path=Path(dest)/"detector.png")
         buttons.first.click()
         expect(buttons).to_have_count(2)
         rows = api.get(base + "library").json()

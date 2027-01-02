@@ -1,6 +1,6 @@
 # Cineorbe · Docker Engine
 
-[Probar Cineorbe 3.0 beta 1 en paralelo y consultar el alcance de las fases](BETA.md)
+[Probar Cineorbe 3.0 beta 2 en paralelo y consultar el alcance de las fases](BETA.md)
 
 Tus películas, tu mundo, tus reglas.
 
