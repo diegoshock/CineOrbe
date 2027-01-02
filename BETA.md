@@ -20,7 +20,7 @@ curl -fL https://raw.githubusercontent.com/diegoshock/CineOrbe/docker-engine/unr
 | 1.9 | Administración avisa de bibliotecas desconectadas y discos con menos de un 10 % libre. El reproductor limita el búfer de HLS.js. | Medir CPU y RAM con carga real en el NAS. |
 | 2.0 | Activa el fondo cinematográfico y prueba transiciones con movimiento reducido. | Es una evolución de la interfaz web. |
 | 2.1 | Actualiza una ficha con TMDB y consulta personajes, reparto y filmografía local. Los resultados repetidos con el mismo ID se deduplican. | Los empates siguen requiriendo selección manual. |
-| 2.2 | Prueba capítulos numerados, cabecera, opening credits y créditos finales, previsualizaciones y HLS adaptativo. | La detección usa capítulos etiquetados o marcas manuales. Falta reconocer secuencias audiovisuales sin etiquetas. |
+| 2.2 | Prueba capítulos numerados, cabecera, opening credits y créditos finales, previsualizaciones y HLS adaptativo. | La detección usa capítulos etiquetados o marcas manuales. Para secuencias visuales sin capítulos usa el detector opcional descrito abajo. |
 | 2.3 | Abre Conexiones externas y pulsa Comprobar servicios. | Consultas de estado, colas e indexadores. No se envían solicitudes a gestores de descargas. |
 | 2.4 | Selecciona auto, h264_qsv, h264_nvenc, h264_vaapi o libx264 en ENCODER. Para Intel y AMD comparte el dispositivo y ajusta DRI_DEVICE si procede. | La detección prueba una codificación. Se verificó el respaldo por CPU. Faltan GPU físicas, HDR y pruebas de rendimiento. |
 | 2.5 | En Android TV abre el cliente y activa el modo TV en Personalizar. Prueba flechas, selección, retroceso y avance. | Requiere WebView instalado y actualizado. Falta prueba con mando físico. |
@@ -50,3 +50,26 @@ Tras `npm ci`, `npm run build` y `cargo build --locked`, ejecuta los scripts Pyt
 - `scale_test.py` usa 5.000 títulos y 32 consultas simultáneas con ETag. No simula 32 transcodificaciones.
 - `security_test.py` requiere PyOTP. Ejecuta también `npm audit --omit=dev` y `cargo clippy --locked -- -D warnings`. Estas comprobaciones no cubren todas las dependencias del sistema y del servidor.
 - Con las dos imágenes descargadas, ejecuta `UPGRADE_FROM=ghcr.io/diegoshock/cineorbe:engine-1.8 TEST_IMAGE=ghcr.io/diegoshock/cineorbe:engine-3.0-beta.1 python3 unraid/engine_test.py`.
+
+## Detectar introducciones sin capítulos
+
+La herramienta opcional `intro_scan.py` funciona con la imagen beta 1 publicada. Usa el FFmpeg del contenedor y el catálogo local. No descarga vídeos, no extrae audio y no cambia los archivos multimedia.
+
+En la terminal de Unraid, descarga el script y sustituye el título por el nombre exacto de una serie del catálogo.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/diegoshock/CineOrbe/docker-engine/intro_scan.py -o /tmp/cineorbe-intros.py
+docker exec -i Cineorbe-Beta python3 - --series "Nombre de la serie" < /tmp/cineorbe-intros.py
+```
+
+Por defecto solo se muestran propuestas en segundos. Verifica los intervalos, haz una copia de seguridad de la configuración y, si te parecen correctos, repite el análisis con escritura habilitada.
+
+```bash
+docker exec -i Cineorbe-Beta python3 - --series "Nombre de la serie" --apply < /tmp/cineorbe-intros.py
+```
+
+Actualiza la biblioteca en el navegador. Durante el intervalo aparece **Saltar introducción**. Puedes ajustar o borrar la marca desde la ficha de cada episodio. La herramienta conserva marcas y edades existentes. Evita ejecutarla durante una restauración o mientras se actualizan los metadatos.
+
+El detector analiza los primeros 180 segundos a un fotograma por segundo y compara cada episodio con hasta cinco referencias de la temporada. Requiere al menos tres episodios distintos de un minuto o más, una secuencia cambiante de 16 segundos como mínimo y coincidencias con dos referencias. Excluye aperturas ya etiquetadas, imágenes estáticas y coincidencias que se prolongan hasta el límite de la muestra. Puede confundir un resumen repetido con una introducción u omitir aperturas variables. Sin `--series` recorre todas las series compatibles, lo que puede aumentar el consumo de CPU y las lecturas del NAS.
+
+La prueba `python3 intro_scan_test.py` genera episodios sintéticos temporales con FFmpeg y usa SQLite en memoria.
